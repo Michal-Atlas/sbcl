@@ -175,6 +175,16 @@ static uword_t coalesce_range(lispobj* where, lispobj* limit, void* arg)
                 where = next;
                 continue;
             }
+#ifdef LISP_FEATURE_FLAT_VECTOR
+            if (widetag == FLAT_VECTOR_WIDETAG) { // raw words must not be touched
+                struct flat_vector* fv = (void*)where;
+                if (fv->layout)
+                    DO_FLAT_VECTOR_TAGGED_WORDS(slot, where, fv->layout,
+                                                coalesce_obj(slot, ht));
+                where = next;
+                continue;
+            }
+#endif
             switch (widetag) {
             case SYMBOL_WIDETAG:
             {

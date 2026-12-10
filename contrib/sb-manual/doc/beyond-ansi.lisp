@@ -32,6 +32,7 @@
   (@garbage-collection section)
   (@generic-function-dispatch section)
   (@extended-slot-access section)
+  #+flat-vector (@flat-vectors section)
   (@metaobject-protocol section)
   (@extensible-sequences section)
   (@unix-support section)
@@ -411,6 +412,33 @@
     instance which does not have a slot of the given name,
     SLOT-MISSING is called and the return value of the effective
     method, if any, is respected.")
+
+#+flat-vector
+(defsection @flat-vectors (:title "Flat Vectors")
+  "A flat vector stores instances of one structure type inline, one
+  after another, in a single heap object, like an array of structs in
+  C. Elements have no identity of their own: SB-EXT:FLAT-VECTOR-REF
+  returns a fresh copy, and `(SETF SB-EXT:FLAT-VECTOR-REF)` copies the
+  slots of an instance into the vector. Single slots are read and
+  written in place with SB-EXT:FLAT-VECTOR-SLOT or with the faster
+  accessors made by SB-EXT:DEFINE-FLAT-VECTOR-ACCESSORS.
+
+  Any structure type defined by DEFSTRUCT may be used, including ones
+  with raw (unboxed) slots. A flat vector is not a Lisp VECTOR or
+  SEQUENCE. If the structure is redefined incompatibly, existing flat
+  vectors keep holding elements of the old definition, and accessing
+  them signals an error.
+
+  Flat vectors are available on x86-64 with the generational garbage
+  collector."
+  (sb-ext:flat-vector class)
+  (sb-ext:flat-vector-p function)
+  (sb-ext:make-flat-vector function)
+  (sb-ext:flat-vector-length function)
+  (sb-ext:flat-vector-element-type function)
+  (sb-ext:flat-vector-ref function)
+  (sb-ext:flat-vector-slot function)
+  (sb-ext:define-flat-vector-accessors macro))
 
 (defsection @metaobject-protocol (:title "Metaobject Protocol")
   (@amop-compatibility-of-metaobject-protocol section)

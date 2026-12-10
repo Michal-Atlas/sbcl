@@ -1489,6 +1489,21 @@ static void fixup_space(lispobj* where, size_t n_words)
               if (bitmap_logbitp(i, bitmap)) adjust_words(slots+i, 1);
           }
           break;
+#ifdef LISP_FEATURE_FLAT_VECTOR
+        case FLAT_VECTOR_WIDETAG:
+          {
+          struct flat_vector* fv = (void*)where;
+          if (fv->layout) {
+              adjust_words(&fv->layout, 1);
+              // The layout's contents may now be in tempspace
+              struct bitmap bitmap =
+                  get_layout_bitmap((struct layout*)tempspace_addr(LAYOUT(fv->layout)));
+              DO_FLAT_VECTOR_TAGGED_WORDS_USING_BITMAP(slot, where, bitmap,
+                                                       adjust_words(slot, 1));
+          }
+          }
+          break;
+#endif
         case CODE_HEADER_WIDETAG:
           // Fixup the constant pool.
           code = (struct code*)where;

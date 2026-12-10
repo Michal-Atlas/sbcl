@@ -339,6 +339,12 @@
           (pushnew :system-tlabs sb-xc:*features*))
         (when (target-featurep '(:and (:or :permgen :immobile-space) :x86-64))
           (pushnew :compact-instance-header sb-xc:*features*))
+        ;; FLAT-VECTOR (arrays of structures stored inline) is implemented
+        ;; only for x86-64 with gencgc. Compact instance headers are required
+        ;; so that every slot word of an element is a structure slot.
+        (when (and (eq gc :gencgc)
+                   (target-featurep '(:and :x86-64 :compact-instance-header)))
+          (pushnew :flat-vector sb-xc:*features*))
         (when (target-featurep :sb-cover-for-internals)
           ;; coverage of internals currently works substantially
           ;; better if we preserve more information, and don't do

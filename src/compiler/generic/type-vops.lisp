@@ -111,6 +111,9 @@
 
 (define-type-vop weak-pointer-p (weak-pointer-widetag))
 
+#+flat-vector
+(define-type-vop flat-vector-p (flat-vector-widetag))
+
 (define-type-vop code-component-p (code-header-widetag))
 
 (define-type-vop fdefn-p (fdefn-widetag))

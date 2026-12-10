@@ -427,6 +427,18 @@ static void fix_space(uword_t start, lispobj* end, struct heap_adjust* adj)
                 if (bitmap_logbitp(i, bitmap)) adjust_pointers(slots+i, 1, adj);
             }
             continue;
+#ifdef LISP_FEATURE_FLAT_VECTOR
+        case FLAT_VECTOR_WIDETAG: {
+            struct flat_vector* fv = (void*)where;
+            if (fv->layout) {
+                // Adjust the layout first, then read its bitmap at the new address
+                adjust_pointers(&fv->layout, 1, adj);
+                DO_FLAT_VECTOR_TAGGED_WORDS(slot, where, fv->layout,
+                                            adjust_pointers(slot, 1, adj));
+            }
+            continue;
+        }
+#endif
         case SYMBOL_WIDETAG: {
             // Modeled on scav_symbol() in gc-common
             struct symbol* s = (void*)where;
@@ -1745,6 +1757,16 @@ static void graph_visit(lispobj referer, lispobj ptr, struct grvisit_context* co
                     RECURSE(compute_lispobj((lispobj*)node->so_key));
             }
             break;
+#ifdef LISP_FEATURE_FLAT_VECTOR
+        case FLAT_VECTOR_WIDETAG: {
+            struct flat_vector* fv = (void*)obj;
+            if (fv->layout) {
+                RECURSE(fv->layout);
+                DO_FLAT_VECTOR_TAGGED_WORDS(slot, obj, fv->layout, RECURSE(*slot));
+            }
+            break;
+        }
+#endif
         case CODE_HEADER_WIDETAG:
             nwords = code_header_words((struct code*)obj);
             for(i=2; i<nwords; ++i) RECURSE(obj[i]);

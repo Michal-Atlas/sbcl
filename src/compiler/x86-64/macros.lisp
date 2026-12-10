@@ -450,7 +450,8 @@
 (defmacro define-full-setter (name type offset lowtag scs el-type translate)
   (let ((tagged (and (member 'any-reg scs)
                      t))
-        (barrier (member name '(instance-index-set %closure-index-set %weakvec-set))))
+        (barrier (member name '(instance-index-set %closure-index-set %weakvec-set
+                                %flat-vector-set))))
     `(define-vop (,name)
        (:translate ,translate)
        (:args (object :scs (descriptor-reg))

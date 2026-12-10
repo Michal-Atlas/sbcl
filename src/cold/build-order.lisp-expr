@@ -553,6 +553,7 @@
  ("src/code/pprint" :not-host)
 
  ("src/code/target-defstruct"  :not-host)
+ #+flat-vector ("src/code/flat-vector" :not-host)
  ("src/code/target-stream"     :not-host) ; needs WHITESPACEP from "code/reader"
  ("src/code/target-pathname"   :not-host)
  #-win32 ("src/code/unix-pathname"     :not-host)

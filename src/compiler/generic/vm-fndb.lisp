@@ -62,6 +62,7 @@
            #+64-bit unsigned-byte-64-p
            #+64-bit signed-byte-64-p
            weak-pointer-p code-component-p
+           #+flat-vector flat-vector-p
            sb-int:unbound-marker-p
            pointerp
            simple-fun-p
@@ -862,3 +863,14 @@
 
 (defknown sb-vm::%weakvec-ref (weak-pointer index) t (flushable))
 (defknown sb-vm::%weakvec-set (weak-pointer index t) (values) ())
+
+;;; Word-indexed access to the data section of a FLAT-VECTOR.
+;;; The index is ELEMENT-INDEX * STRIDE + SLOT-WORD-INDEX.
+#+flat-vector
+(progn
+  (defknown %flat-vector-ref (flat-vector index) t (flushable always-translatable))
+  (defknown %flat-vector-set (flat-vector index t) (values) (always-translatable))
+  (defknown %flat-vector-raw-ref (flat-vector index) sb-vm:word
+      (flushable always-translatable))
+  (defknown %flat-vector-raw-set (flat-vector index sb-vm:word) (values)
+      (always-translatable)))

@@ -984,6 +984,19 @@ We could try a few things to mitigate this:
                            #+sb-simd-pack-256 simd-pack-256
                            #+sb-simd-pack-512 (or simd-pack-512 simd-pack-512-mask)
                            system-area-pointer)) ; nothing to do
+            #+flat-vector
+            ,.(make-case* 'flat-vector
+               `(let ((.layout. (%flat-vector-layout ,obj)))
+                  ;; the layout is 0 in a partially initialized flat vector
+                  (unless (eql .layout. 0)
+                    (,functoid .layout. ,@more)
+                    (let ((.stride. (%flat-vector-stride ,obj))
+                          (.bitmap. (sb-kernel::%layout-bitmap .layout.)))
+                      (dotimes (.j. .stride.)
+                        (when (logbitp .j. .bitmap.)
+                          (dotimes (.i. (flat-vector-length ,obj))
+                            (,functoid (%flat-vector-ref ,obj (+ (* .i. .stride.) .j.))
+                                       ,@more))))))))
             ,.(make-case 'weak-pointer
                  #+weak-vector-readbarrier
                  `(if (weak-vector-p ,obj)

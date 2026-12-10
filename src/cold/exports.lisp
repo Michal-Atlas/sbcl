@@ -305,6 +305,16 @@
    "WEAK-POINTER"
    "WEAK-POINTER-P"
    "WEAK-POINTER-VALUE"
+
+   ;; inline arrays of structures
+   #+flat-vector "FLAT-VECTOR"
+   #+flat-vector "FLAT-VECTOR-P"
+   #+flat-vector "MAKE-FLAT-VECTOR"
+   #+flat-vector "FLAT-VECTOR-LENGTH"
+   #+flat-vector "FLAT-VECTOR-ELEMENT-TYPE"
+   #+flat-vector "FLAT-VECTOR-REF"
+   #+flat-vector "FLAT-VECTOR-SLOT"
+   #+flat-vector "DEFINE-FLAT-VECTOR-ACCESSORS"
    ;; todo: add WEAK-VECTOR-REF here once it's actually not the same as SVREF
    ;; (currently WEAK-VECTOR-REF is in SB-INT:)
 
@@ -1484,6 +1494,14 @@ is a good idea, but see SB-SYS re. blurring of boundaries.")
                 "%MAKE-SIMD-PACK-SINGLE")
   (:export "%%DATA-VECTOR-REFFERS%%"
            "%%DATA-VECTOR-SETTERS%%"
+           #+flat-vector "%FLAT-VECTOR-LAYOUT"
+           #+flat-vector "%SET-FLAT-VECTOR-LAYOUT"
+           #+flat-vector "%FLAT-VECTOR-STRIDE"
+           #+flat-vector "%FLAT-VECTOR-REF"
+           #+flat-vector "%FLAT-VECTOR-SET"
+           #+flat-vector "%FLAT-VECTOR-RAW-REF"
+           #+flat-vector "%FLAT-VECTOR-RAW-SET"
+           #+flat-vector "%ALLOCATE-FLAT-VECTOR"
            "%ACOS" "%ACOSH"
            "%ACOSF" "%ACOSHF"
            "%ADJOIN"
@@ -3223,6 +3241,10 @@ structure representations")
            #+(and win32 x86-64) "WIN64-SEH-DATA-ADDR"
            "WEAK-POINTER-NEXT-SLOT"
            "WEAK-POINTER-SIZE" "WEAK-POINTER-WIDETAG"
+           "FLAT-VECTOR-WIDETAG"
+           #+flat-vector "FLAT-VECTOR-LENGTH-SLOT"
+           #+flat-vector "FLAT-VECTOR-LAYOUT-SLOT"
+           #+flat-vector "FLAT-VECTOR-DATA-OFFSET"
            "WEAK-POINTER-VALUE-SLOT"
            "N-WORD-BITS" "N-WORD-BYTES" "N-MACHINE-WORD-BITS" "N-MACHINE-WORD-BYTES"
            "WITH-PSEUDO-ATOMIC-FOREIGN-CALLS"

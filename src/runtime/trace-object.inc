@@ -206,6 +206,16 @@ static void TRACE_NAME(lispobj* where)
             UNLOCK;
         }
         return;
+#ifdef LISP_FEATURE_FLAT_VECTOR
+    case FLAT_VECTOR_WIDETAG: {
+        struct flat_vector* fv = (void*)where;
+        if (!fv->layout) return; // data words are all 0
+        ORDINARY_SLOT(fv->layout);
+        DO_FLAT_VECTOR_TAGGED_WORDS(slot, where, fv->layout,
+                                    if (is_lisp_pointer(*slot)) ORDINARY_SLOT(*slot));
+        return;
+    }
+#endif
     default:
         if (leaf_obj_widetag_p(widetag)) return;
     }

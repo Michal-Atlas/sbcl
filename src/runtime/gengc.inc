@@ -311,6 +311,23 @@ static int verify_headered_object(lispobj* object, sword_t nwords,
         gc_assert(header_widetag(fun_code_header(sf)->header) == CODE_HEADER_WIDETAG);
     }
 #endif
+#ifdef LISP_FEATURE_FLAT_VECTOR
+    if (widetag == FLAT_VECTOR_WIDETAG) {
+        struct flat_vector* fv = (void*)object;
+        gc_assert(fixnump(fv->length));
+        gc_assert(nwords == flat_vector_nwords(object));
+        if (!fv->layout) { // nothing may be stored before the layout
+            for (i=0; i<flat_vector_data_words(object); ++i) gc_assert(fv->data[i] == 0);
+            return 0;
+        }
+        CHECK(fv->layout, &fv->layout);
+        if (lowtag_of(fv->layout) != INSTANCE_POINTER_LOWTAG
+            || !layoutp(fv->layout))
+            lose("flat vector @ %p has bad layout %"OBJ_FMTX, object, fv->layout);
+        DO_FLAT_VECTOR_TAGGED_WORDS(slot, object, fv->layout, CHECK(*slot, slot));
+        return 0;
+    }
+#endif
     if (widetag == SYMBOL_WIDETAG) {
         struct symbol* s = (void*)object;
         CHECK(s->value, &s->value);

@@ -695,6 +695,15 @@ static void print_fun_or_otherptr(lispobj obj, iochannel_t io)
         print_slots(weak_pointer_slots, 1, ptr, io);
         break;
 
+#ifdef LISP_FEATURE_FLAT_VECTOR
+    case FLAT_VECTOR_WIDETAG:
+        NEWLINE_OR_RETURN;
+        fprintf(IO.out, "length = %"OBJ_FMTd", stride = %u",
+                fixnum_value(ptr[0]), flat_vector_stride(header));
+        print_obj("layout: ", ptr[1], io);
+        break;
+#endif
+
     case CHARACTER_WIDETAG:
     case UNBOUND_MARKER_WIDETAG:
         NEWLINE_OR_RETURN;

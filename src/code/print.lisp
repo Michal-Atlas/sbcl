@@ -1963,6 +1963,12 @@ variable: an unreadable object representing the error is printed instead.")
             (t
              (write-string "broken weak pointer" stream))))))
 
+#+flat-vector
+(defmethod print-object ((fv flat-vector) stream)
+  (print-unreadable-object (fv stream :identity t)
+    (format stream "~S ~S ~D" 'flat-vector
+            (flat-vector-element-type fv) (flat-vector-length fv))))
+
 (defmethod print-object ((component code-component) stream)
   (print-unreadable-object (component stream)
     (let (dinfo)

@@ -112,6 +112,7 @@
                      ;; probably not a function. What about FMT-CONTROL instances?
                      (values nil t)))
                 ((system-area-pointer stream fdefn weak-pointer file-stream
+                  #+flat-vector flat-vector
                   code-component pathname logical-pathname
                   #+sb-simd-pack-512 simd-pack-512-mask)
                  (values nil t)))

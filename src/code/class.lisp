@@ -952,6 +952,7 @@ between the ~A definition and the ~A definition"
 (declaim (type cons **non-instance-classoid-types**))
 (defglobal **non-instance-classoid-types**
   '(symbol system-area-pointer weak-pointer code-component fdefn random-class
+    #+flat-vector flat-vector
     #+sb-simd-pack-512 simd-pack-512-mask))
 
 (defun classoid-non-instance-p (classoid)
@@ -1052,6 +1053,11 @@ between the ~A definition and the ~A definition"
      (weak-pointer :codes (,sb-vm:weak-pointer-widetag)
                    :predicate weak-pointer-p
                    :prototype-form (make-weak-pointer 0))
+     #+flat-vector
+     (flat-vector :codes (,sb-vm:flat-vector-widetag)
+                  :predicate flat-vector-p
+                  ;; Making one requires a structure layout. Leave unbound.
+                  :prototype-form sb-pcl:+slot-unbound+)
      (code-component :codes (,sb-vm:code-header-widetag)
                      :predicate code-component-p
                      :prototype-form (fun-code-header #'identity))

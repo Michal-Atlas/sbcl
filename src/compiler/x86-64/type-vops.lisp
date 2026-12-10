@@ -751,6 +751,7 @@
   (define double-float-p (double-float-widetag))
   (define system-area-pointer-p (sap-widetag))
   (define weak-pointer-p (weak-pointer-widetag))
+  #+flat-vector (define flat-vector-p (flat-vector-widetag))
   (define code-component-p (code-header-widetag))
   (define fdefn-p (fdefn-widetag))
   (define simple-array-header-p (simple-array-widetag))

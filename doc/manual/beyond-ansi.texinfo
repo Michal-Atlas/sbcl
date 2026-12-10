@@ -12,6 +12,7 @@
 * Garbage Collection: garbage collection.
 * Generic Function Dispatch: generic function dispatch.
 * Extended Slot Access: extended slot access.
+* Flat Vectors: flat vectors.
 * Metaobject Protocol: metaobject protocol.
 * Extensible Sequences: extensible sequences.
 * Unix Support: unix support.
@@ -912,6 +913,82 @@ For structures:
   method, if any, is respected.
 @end itemize
 
+@node flat vectors
+@section Flat Vectors
+
+A flat vector stores instances of one structure type inline, one
+after another, in a single heap object, like an array of structs in
+C. Elements have no identity of their own: @code{sb-ext:flat-vector-ref}
+returns a fresh copy, and @code{(setf sb-ext:flat-vector-ref)} copies the
+slots of an instance into the vector. Single slots are read and
+written in place with @code{sb-ext:flat-vector-slot} or with the faster
+accessors made by @code{sb-ext:define-flat-vector-accessors}.
+
+Any structure type defined by @code{defstruct} may be used, including ones
+with raw (unboxed) slots. A flat vector is not a Lisp @code{vector} or
+@code{sequence}. If the structure is redefined incompatibly, existing flat
+vectors keep holding elements of the old definition, and accessing
+them signals an error.
+
+Flat vectors are available on x86-64 with the generational garbage
+collector.
+
+@anchor{Class sb-ext flat-vector}
+@ttindex @sortas{flat-vector sb-ext} flat-vector [sb-ext]
+@deffn{Class} sb-ext:flat-vector
+@end deffn
+@anchor{Function sb-ext flat-vector-p}
+@ffindex @sortas{flat-vector-p sb-ext} flat-vector-p [sb-ext]
+@deffn{Function} sb-ext:flat-vector-p object
+Return true if @code{object} is a @code{flat-vector}, and @code{nil} otherwise.
+@end deffn
+@anchor{Function sb-ext make-flat-vector}
+@ffindex @sortas{make-flat-vector sb-ext} make-flat-vector [sb-ext]
+@deffn{Function} sb-ext:make-flat-vector type length &key initial-element
+Make a @code{flat-vector} holding @code{length} instances of the structure named @code{type},
+stored inline. Every element is initialized as a copy of @code{initial-element},
+which must be of exactly that type. If @code{initial-element} is not given, it is
+made by calling @code{type}'s default constructor with no arguments.
+@end deffn
+@anchor{Function sb-ext flat-vector-length}
+@ffindex @sortas{flat-vector-length sb-ext} flat-vector-length [sb-ext]
+@deffn{Function} sb-ext:flat-vector-length fv
+Return the number of elements in @code{fv}.
+@end deffn
+@anchor{Function sb-ext flat-vector-element-type}
+@ffindex @sortas{flat-vector-element-type sb-ext} flat-vector-element-type [sb-ext]
+@deffn{Function} sb-ext:flat-vector-element-type fv
+Return the name of the structure type whose instances @code{fv} stores.
+@end deffn
+@anchor{Function sb-ext flat-vector-ref}
+@ffindex @sortas{flat-vector-ref sb-ext} flat-vector-ref [sb-ext]
+@deffn{Function} sb-ext:flat-vector-ref fv index
+Return a fresh structure instance which is a copy of element @code{index} of @code{fv}.
+@end deffn
+@anchor{Function sb-ext flat-vector-slot}
+@ffindex @sortas{flat-vector-slot sb-ext} flat-vector-slot [sb-ext]
+@deffn{Function} sb-ext:flat-vector-slot fv index slot-name
+Return the value of the slot named @code{slot-name} (compared by @code{string=}) of
+element @code{index} of @code{fv}, without copying the element. For speed, use the accessors
+made by @code{sb-ext:define-flat-vector-accessors}.
+@end deffn
+@anchor{Macro sb-ext define-flat-vector-accessors}
+@ffindex @sortas{define-flat-vector-accessors sb-ext} define-flat-vector-accessors [sb-ext]
+@deffn{Macro} sb-ext:define-flat-vector-accessors type &key (suffix "-AT")
+Define an inline reader, and a @code{setf} function unless the slot is read-only,
+for each slot of the structure @code{type} that has an accessor. The name is the
+slot accessor's name with @code{suffix} appended, and the arguments are a
+@code{flat-vector} and an element index. For example, after
+
+@example
+(defstruct point (x 0d0 :type double-float) (y 0d0 :type double-float))
+(define-flat-vector-accessors point)
+@end example
+
+@code{(point-x-at fv 3)} reads slot @code{x} of element 3 of @code{fv}, and
+@code{(setf (point-x-at fv 3) 1d0)} writes it. The structure must be defined
+when this macro is expanded.
+@end deffn
 @node metaobject protocol
 @section Metaobject Protocol
 

@@ -1304,7 +1304,11 @@ static inline int immune_set_memberp(page_index_t page)
              (is_code(page_table[page].type) && pin_all_dynamic_space_code)));
 }
 
-#ifndef LISP_FEATURE_WEAK_VECTOR_READBARRIER
+#ifdef LISP_FEATURE_FLAT_VECTOR
+#define potential_largeobj_p(w) \
+  (w==BIGNUM_WIDETAG || w==CODE_HEADER_WIDETAG || w==FLAT_VECTOR_WIDETAG || \
+   (w>=SIMPLE_VECTOR_WIDETAG && w < COMPLEX_BASE_STRING_WIDETAG))
+#elif !defined LISP_FEATURE_WEAK_VECTOR_READBARRIER
 // Only a bignum, code blob, or vector could be on a single-object page.
 #define potential_largeobj_p(w) \
   (w==BIGNUM_WIDETAG || w==CODE_HEADER_WIDETAG || \
@@ -1552,6 +1556,10 @@ maybe_adjust_large_object(lispobj* where, page_index_t first_page, sword_t nword
     lispobj widetag = widetag_of(where);
     if (widetag == SIMPLE_VECTOR_WIDETAG)
         page_type = SINGLE_OBJECT_FLAG | PAGE_TYPE_MIXED;
+#ifdef LISP_FEATURE_FLAT_VECTOR
+    else if (widetag == FLAT_VECTOR_WIDETAG)
+        page_type = SINGLE_OBJECT_FLAG | PAGE_TYPE_MIXED;
+#endif
 #ifndef LISP_FEATURE_UBSAN
     else if (specialized_vector_widetag_p(widetag) || widetag == BIGNUM_WIDETAG)
         page_type = SINGLE_OBJECT_FLAG | PAGE_TYPE_UNBOXED;
@@ -4777,6 +4785,13 @@ static uword_t verify_range(lispobj* start, lispobj* end, void* arg)
                             lose("object @ %p is code on non-code page", where);
                     } else if (widetag == FUNCALLABLE_INSTANCE_WIDETAG) {
                         // where these reside depends on the architecture
+#ifdef LISP_FEATURE_FLAT_VECTOR
+                    } else if (widetag == FLAT_VECTOR_WIDETAG) {
+                        // raw words and a header-only write barrier require MIXED
+                        if ((page_table[pg].type & PAGE_TYPE_MASK) != PAGE_TYPE_MIXED)
+                            lose("flat vector @ %p on page type %d", where,
+                                 page_table[pg].type);
+#endif
                     } else {
                         if (is_code(page_table[pg].type))
                             lose("object @ %p is non-code on code page", where);

@@ -173,6 +173,16 @@ static int find_ref(lispobj* source, lispobj target)
         }
         // FIXME: check lockfree_list_node_p() also
         return -1;
+#ifdef LISP_FEATURE_FLAT_VECTOR
+    case FLAT_VECTOR_WIDETAG: {
+        struct flat_vector* fv = (void*)source;
+        check_ptr(slot_index_of(flat_vector,layout), fv->layout);
+        if (fv->layout)
+            DO_FLAT_VECTOR_TAGGED_WORDS(slot, source, fv->layout,
+                                        check_ptr(slot - source, *slot));
+        return -1;
+    }
+#endif
 #if FUN_SELF_FIXNUM_TAGGED
     case CLOSURE_WIDETAG:
         check_ptr(1, fun_taggedptr_from_self(((struct closure*)source)->fun));
@@ -779,6 +789,15 @@ static uword_t build_refs(lispobj* where, lispobj* end, void* arg)
                     if (bitmap_logbitp(i-1, bitmap)) check_ptr(where[i]);
             }
             continue;
+#ifdef LISP_FEATURE_FLAT_VECTOR
+        case FLAT_VECTOR_WIDETAG: {
+            struct flat_vector* fv = (void*)where;
+            check_ptr(fv->layout);
+            if (fv->layout)
+                DO_FLAT_VECTOR_TAGGED_WORDS(slot, where, fv->layout, check_ptr(*slot));
+            continue;
+        }
+#endif
 #if FUN_SELF_FIXNUM_TAGGED
         case CLOSURE_WIDETAG:
             check_ptr(fun_taggedptr_from_self(((struct closure*)where)->fun));

@@ -69,6 +69,7 @@
     (sap "unboxed")
     (unbound-marker "immediate")
     (weak-pointer "weakptr")
+    #+flat-vector (flat-vector "flat_vector")
     (instance "instance" "lose" "instance")
     (fdefn "fdefn")
 

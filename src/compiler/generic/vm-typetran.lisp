@@ -121,6 +121,8 @@
 #+sb-simd-pack-512
 (define-type-predicate simd-pack-512-mask-p simd-pack-512-mask)
 (define-type-predicate weak-pointer-p weak-pointer)
+#+flat-vector
+(define-type-predicate flat-vector-p flat-vector)
 (define-type-predicate code-component-p code-component)
 (define-type-predicate fdefn-p fdefn)
 ;;; Unlike the un-%'ed versions, these are true type predicates,

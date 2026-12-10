@@ -310,6 +310,23 @@ during backtrace.
   ;; 64-bit uses spare header bytes to store the 'next' link
   #-64-bit (next :c-type "struct weak_pointer *"))
 
+;;; A FLAT-VECTOR holds LENGTH elements of one structure type stored inline,
+;;; each element being the slot words of an instance of LAYOUT (without the
+;;; instance header). The number of words per element (the "stride") is kept
+;;; in the high 32 bits of the header word, so that the GC needn't re-derive
+;;; it from the layout. Element I, slot word J is at DATA[I*stride + J].
+;;; Which slot words are tagged is given by the layout's bitmap.
+#+flat-vector
+(define-primitive-object (flat-vector :type flat-vector
+                                      :lowtag other-pointer-lowtag
+                                      :widetag flat-vector-widetag)
+  (length :ref-trans flat-vector-length :ref-known (flushable movable)
+          :type index)
+  ;; 0 until the allocator stores the layout
+  (layout :ref-trans %flat-vector-layout :ref-known (flushable movable)
+          :set-trans %set-flat-vector-layout :set-known ())
+  (data :rest-p t :c-type "uword_t"))
+
 ;;;; other non-heap data blocks
 
 (define-primitive-object (binding)

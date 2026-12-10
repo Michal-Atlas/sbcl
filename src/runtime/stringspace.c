@@ -52,6 +52,14 @@ static void visit_pointer_words(lispobj* object, lispobj (*func)(lispobj, uword_
             int nslots = instanceoid_length(*object), i;
             for (i=0; i<nslots; ++i) if (bitmap_logbitp(i, bitmap)) FIX(object[i+1]);
         }
+#ifdef LISP_FEATURE_FLAT_VECTOR
+    } else if (widetag == FLAT_VECTOR_WIDETAG) {
+        struct flat_vector* fv = (void*)object;
+        if (fv->layout) {
+            FIX(fv->layout);
+            DO_FLAT_VECTOR_TAGGED_WORDS(slot, object, fv->layout, FIX(*slot));
+        }
+#endif
     } else if (widetag == SIMPLE_VECTOR_WIDETAG) {
         struct vector* v = (void*)object;
         sword_t len = vector_len(v), i;

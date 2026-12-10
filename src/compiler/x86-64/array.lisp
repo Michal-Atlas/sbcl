@@ -1042,6 +1042,19 @@
 (define-full-setter set-vector-raw-bits * vector-data-offset other-pointer-lowtag
   (unsigned-reg) unsigned-num %set-vector-raw-bits)
 
+;;; Flat vectors (inline arrays of structures). The index is a word index into
+;;; the data section. Tagged stores need the GC card-marking barrier.
+#+flat-vector
+(progn
+(define-full-reffer %flat-vector-ref * flat-vector-data-offset other-pointer-lowtag
+  (any-reg descriptor-reg) * %flat-vector-ref)
+(define-full-setter %flat-vector-set * flat-vector-data-offset other-pointer-lowtag
+  (any-reg descriptor-reg) * %flat-vector-set)
+(define-full-reffer %flat-vector-raw-ref * flat-vector-data-offset other-pointer-lowtag
+  (unsigned-reg) unsigned-num %flat-vector-raw-ref)
+(define-full-setter %flat-vector-raw-set * flat-vector-data-offset other-pointer-lowtag
+  (unsigned-reg) unsigned-num %flat-vector-raw-set))
+
 ;;; Weak vectors
 (define-full-reffer %weakvec-ref * vector-data-offset other-pointer-lowtag
   (any-reg descriptor-reg) * %weakvec-ref)

@@ -149,3 +149,42 @@ struct classoid {
 #define KV_PAIRS_HIGH_WATER_MARK(kvv) fixnum_value(kvv[0])
 #define KV_PAIRS_REHASH(kvv) kvv[1]
 unsigned prefuzz_ht_hash(lispobj);
+
+#ifdef LISP_FEATURE_FLAT_VECTOR
+#include "genesis/flat-vector.h"
+/* A FLAT-VECTOR stores LENGTH elements of one structure type inline.
+ * Each element is the slot words of an instance of LAYOUT, without the
+ * instance header, so element word J corresponds to bit J of the layout's
+ * bitmap (this relies on #+compact-instance-header, where the layout is not
+ * a slot). The number of words per element ("stride") lives in the high
+ * 32 bits of the header, written at allocation, so that the object's size
+ * never depends on the layout. LAYOUT is 0 until the allocator stores it,
+ * at which point all data words are still 0. */
+#define FLAT_VECTOR_DATA_START (offsetof(struct flat_vector, data) / N_WORD_BYTES)
+static inline unsigned int flat_vector_stride(lispobj header) {
+    return (unsigned int)(header >> 32);
+}
+static inline sword_t flat_vector_data_words(lispobj* where) {
+    struct flat_vector* fv = (void*)where;
+    return fixnum_value(fv->length) * (sword_t)flat_vector_stride(fv->header);
+}
+static inline sword_t flat_vector_nwords(lispobj* where) {
+    return ALIGN_UP(FLAT_VECTOR_DATA_START + flat_vector_data_words(where), 2);
+}
+/* Execute BODY with 'lispobj* SLOTPTR' bound to each tagged word of the data
+ * section of the flat vector at WHERE, according to BITMAP. */
+#define DO_FLAT_VECTOR_TAGGED_WORDS_USING_BITMAP(slotptr, where, bitmap_expr, body) { \
+    struct flat_vector* fv_ = (void*)(where); \
+    unsigned int stride_ = flat_vector_stride(fv_->header); \
+    sword_t nelts_ = fixnum_value(fv_->length); \
+    struct bitmap bitmap_ = bitmap_expr; \
+    lispobj* elt_ = (lispobj*)fv_->data; \
+    sword_t i_; unsigned int j_; \
+    for (i_ = 0; i_ < nelts_; ++i_, elt_ += stride_) \
+        for (j_ = 0; j_ < stride_; ++j_) \
+            if (bitmap_logbitp(j_, bitmap_)) { lispobj* slotptr = elt_ + j_; body; } }
+/* As above, taking the bitmap from LAYOUT_DESCRIPTOR, which must be non-zero */
+#define DO_FLAT_VECTOR_TAGGED_WORDS(slotptr, where, layout_descriptor, body) \
+    DO_FLAT_VECTOR_TAGGED_WORDS_USING_BITMAP(slotptr, where, \
+        get_layout_bitmap(LAYOUT(layout_descriptor)), body)
+#endif

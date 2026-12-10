@@ -970,6 +970,44 @@ static sword_t size_instance(lispobj *where) {
     return 1 + (instance_length(*where) | 1);
 }
 
+#ifdef LISP_FEATURE_FLAT_VECTOR
+/* See the description of FLAT-VECTOR in instance.inc */
+static sword_t
+scav_flat_vector(lispobj *where, lispobj __attribute__((unused)) header)
+{
+    struct flat_vector* fv = (void*)where;
+    sword_t total_nwords = flat_vector_nwords(where);
+    lispobj layoutptr = fv->layout;
+    if (!layoutptr) return total_nwords; // data words are all still 0
+    // Fix or enliven the layout first: we need to read its bitmap.
+    scav1(&fv->layout, layoutptr);
+    layoutptr = fv->layout;
+    gc_assert(lowtag_of(layoutptr) == INSTANCE_POINTER_LOWTAG);
+    struct bitmap bitmap = get_layout_bitmap(LAYOUT(layoutptr));
+    sword_t ndata = flat_vector_data_words(where);
+    if (bitmap.nwords == 1) {
+        if (bitmap.bits[0] == -1) { // every word is tagged
+            scavenge((lispobj*)fv->data, ndata);
+            return total_nwords;
+        }
+        if (bitmap.bits[0] == 0) return total_nwords; // no word is tagged
+    }
+    lispobj obj;
+    DO_FLAT_VECTOR_TAGGED_WORDS(slot, where, layoutptr,
+        if (is_lisp_pointer(obj = *slot)) scav1(slot, obj));
+    return total_nwords;
+}
+static lispobj trans_flat_vector(lispobj object) {
+    // Never use BOXED or SMALL_MIXED pages: raw words must not be read as
+    // pointers by card-granular root scans, and the soft write barrier marks
+    // only the card holding the header.
+    return copy_potential_large_object(object,
+                                       flat_vector_nwords(native_pointer(object)),
+                                       mixed_region, PAGE_TYPE_MIXED);
+}
+static sword_t size_flat_vector(lispobj *where) { return flat_vector_nwords(where); }
+#endif
+
 static sword_t
 scav_funinstance(lispobj *where, lispobj header)
 {

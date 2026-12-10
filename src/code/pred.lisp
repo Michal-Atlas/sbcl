@@ -61,7 +61,7 @@
              `(defun ,pred (object)
                 ;; Document the standardized predicates and not the internal ones.
                 ,@(when (or (eq (sb-xc:symbol-package pred) *cl-package*)
-                            (member pred '(weak-pointer-p)))
+                            (member pred '(weak-pointer-p #+flat-vector flat-vector-p)))
                     (let* ((name (symbol-name pred))
                            (stem (string-left-trim "%" (string-right-trim "P-" name)))
                            (article (if (position (schar name 0) "AEIOU") "an" "a")))
@@ -121,6 +121,7 @@
   #+sb-simd-pack-256 (def-type-predicate-wrapper simd-pack-256-p)
   #+sb-simd-pack-512 (def-type-predicate-wrapper simd-pack-512-p)
   #+sb-simd-pack-512 (def-type-predicate-wrapper simd-pack-512-mask-p)
+  #+flat-vector (def-type-predicate-wrapper flat-vector-p)
   (def-type-predicate-wrapper %instancep)
   (def-type-predicate-wrapper funcallable-instance-p)
   (def-type-predicate-wrapper symbolp)
