@@ -9,48 +9,47 @@
       systems = [
         "x86_64-linux"
         "aarch64-linux"
-        "x86_64-darwin"
         "aarch64-darwin"
       ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
 
-      # nixpkgs' SBCL with its source replaced by this tree. The stock SBCL
-      # from nixpkgs is the bootstrap compiler, which is much faster than
-      # the default (ECL).
-      sbclFor =
-        pkgs:
-        (pkgs.sbcl.override {
-          bootstrapLisp = "${pkgs.lib.getExe pkgs.sbcl} --disable-debugger --no-userinit --no-sysinit";
-        }).overrideAttrs
-          (old: {
-            version = "2.6.12.${self.shortRev or self.dirtyShortRev or "dirty"}";
-            src = self;
-            # nixpkgs patches the runtime to read NIX_SBCL_DYNAMIC_SPACE_SIZE,
-            # and the tests to match. The test patch is written for a release
-            # and doesn't apply to this tree; the runtime patch does.
-            patches = builtins.filter (p: !(pkgs.lib.hasSuffix "-tests.patch" (toString p))) (
-              old.patches or [ ]
-            );
-          });
+      overlay = final: prev: {
+        sbcl =
+          (prev.sbcl.override {
+            # Bootstrap with the binary-cached SBCL from nixpkgs rather than ECL.
+            bootstrapLisp = "${prev.lib.getExe prev.sbcl} --disable-debugger --no-userinit --no-sysinit";
+          }).overrideAttrs
+            (old: {
+              version = "${old.version}-${self.shortRev or self.dirtyShortRev or "dirty"}";
+              src = self;
+              # Keep nixpkgs' NIX_SBCL_DYNAMIC_SPACE_SIZE runtime patch; its
+              # companion patch to the tests does not apply to this tree.
+              patches = builtins.filter (p: !prev.lib.hasSuffix "-tests.patch" (toString p)) old.patches;
+              # FLAT-VECTOR requires gencgc; nixpkgs enables mark-region on x86-64.
+              markRegionGC = false;
+              # The full test suite takes a long time; run it with
+              # `nix build .#sbcl-checked`.
+              doCheck = false;
+            });
+      };
     in
     {
-      packages = forAllSystems (pkgs: rec {
-        sbcl = sbclFor pkgs;
-        default = sbcl;
-      });
+      overlays.default = overlay;
 
-      apps = forAllSystems (pkgs: rec {
-        sbcl = {
-          type = "app";
-          program = pkgs.lib.getExe self.packages.${pkgs.stdenv.hostPlatform.system}.sbcl;
-        };
-        default = sbcl;
-      });
+      packages = forAllSystems (
+        pkgs:
+        let
+          sbcl = (overlay pkgs pkgs).sbcl;
+        in
+        {
+          inherit sbcl;
+          sbcl-checked = sbcl.overrideAttrs { doCheck = true; };
+          default = sbcl;
+        }
+      );
 
       devShells = forAllSystems (pkgs: {
-        default = pkgs.mkShell {
-          packages = [ self.packages.${pkgs.stdenv.hostPlatform.system}.sbcl ];
-        };
+        default = pkgs.mkShell { packages = [ self.packages.${pkgs.system}.sbcl ]; };
       });
     };
 }
