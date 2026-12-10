@@ -7176,7 +7176,8 @@
         ;; appear in an EQL type.
         (both-intersect-p 'pathname)
         (both-intersect-p 'instance)
-        (both-intersect-p 'hash-table))))
+        (both-intersect-p 'hash-table)
+        #+flat-vector (both-intersect-p 'flat-vector))))
 
 (defun equalp-eql-comparable-types (x y)
   (flet ((both-intersect-p (type)
@@ -7195,7 +7196,8 @@
              (both-intersect-p 'cons)
              (both-intersect-p 'pathname)
              (both-intersect-p 'instance)
-             (both-intersect-p 'hash-table)))))
+             (both-intersect-p 'hash-table)
+             #+flat-vector (both-intersect-p 'flat-vector)))))
 
 (defun equal-remove-incompatible-types (x y &optional equalp)
   (block nil

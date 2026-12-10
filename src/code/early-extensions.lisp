@@ -189,7 +189,8 @@ value only if SBCL has been compiled with either the `sb-eval` or the
 (defun compound-object-p (x)
   (or (consp x)
       (%instancep x)
-      (typep x '(array t *))))
+      (typep x '(array t *))
+      #+(and flat-vector (not sb-xc-host)) (flat-vector-p x)))
 
 ;;;; the COLLECT macro
 ;;;;

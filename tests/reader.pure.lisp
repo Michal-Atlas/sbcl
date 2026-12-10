@@ -201,7 +201,10 @@
 (with-test (:name (readtable :specified-dispatch-macro-characters))
   (let ((standard-chars " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~
 ")
-        (undefined-chars "!\"$%&,;>?@[]^_`~{}/dDeEfFgGhHiIjJkKlLmMnNqQtTuUvVwWyYzZ"))
+        (undefined-chars
+          #-flat-vector "!\"$%&,;>?@[]^_`~{}/dDeEfFgGhHiIjJkKlLmMnNqQtTuUvVwWyYzZ"
+          ;; #F reads SB-EXT:FLAT-VECTORs
+          #+flat-vector "!\"$%&,;>?@[]^_`~{}/dDeEgGhHiIjJkKlLmMnNqQtTuUvVwWyYzZ"))
     (flet ((frob (char)
              (let ((fun (get-dispatch-macro-character #\# char)))
                (cond ((find char undefined-chars)

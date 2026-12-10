@@ -514,6 +514,8 @@ length and have identical components. Other arrays must be EQ to be EQUAL."
               (cond ((and (stringp x) (stringp y)) (string-equal x y))
                     ((and (bit-vector-p x) (bit-vector-p y)) (bit-vector-= x y))
                     (t (array-equalp x y)))))
+        #+flat-vector
+        ((flat-vector-p x) (and (flat-vector-p y) (flat-vector-equalp x y)))
         (t nil)))
 
 #-sb-show ;; I don't know why these tests crash with #+sb-show

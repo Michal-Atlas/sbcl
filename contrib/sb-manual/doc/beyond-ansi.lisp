@@ -429,6 +429,24 @@
   vectors keep holding elements of the old definition, and accessing
   them signals an error.
 
+  Flat vectors have a printed representation which can be read back,
+  one keyword list of slot values per element, like the arguments in
+  structure syntax:
+
+      #F(POINT (:X 1 :Y 2) (:X 3 :Y 4))
+      #3F(POINT (:X 1))  ; 3 elements, the last one repeated
+      #2F(POINT)         ; 2 elements with default slot values
+
+  Each element is made by calling the structure's default constructor
+  with the given arguments, so omitted slots get their default values.
+  As for vectors, a numeric argument gives the length and the last
+  element is repeated to fill it. Flat vectors are printed in this
+  syntax when *PRINT-ARRAY* or *PRINT-READABLY* is true, observe
+  *PRINT-LENGTH*, *PRINT-LEVEL*, *PRINT-CIRCLE* and *PRINT-PRETTY*, can
+  appear as literals in files compiled with COMPILE-FILE, and are
+  EQUALP if they have the same element type and length and their
+  elements' slots are EQUALP.
+
   Flat vectors are available on x86-64 with the generational garbage
   collector."
   (sb-ext:flat-vector class)

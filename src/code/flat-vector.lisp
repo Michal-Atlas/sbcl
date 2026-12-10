@@ -225,45 +225,108 @@ into element INDEX of `FV`. Return NEW-VALUE."
     (or (find slot-name (dd-slots dd) :key #'dsd-name :test #'string=)
         (error "~S has no slot named ~S" (dd-name dd) slot-name))))
 
+(defmacro %flat-vector-dispatch-raw-type (raw-type macro &rest args)
+  `(ecase ,raw-type
+     ,@(mapcar (lambda (type) `((,type) (,macro ,@args ,type)))
+               '(t sb-vm:word sb-vm:signed-word single-float double-float
+                 complex-single-float complex-double-float))))
+
+;;; Read or write the slot described by DSD of element INDEX of FV.
+;;; No bounds, layout, type or read-only checks.
+(defun %flat-vector-dsd-ref (fv index dsd)
+  (declare (flat-vector fv) (index index))
+  (let ((word-index (+ (* index (%flat-vector-stride fv)) (dsd-index dsd))))
+    (macrolet ((ref (type) `(%flat-vector-typed-ref fv word-index ,type)))
+      (%flat-vector-dispatch-raw-type (dsd-raw-type dsd) ref))))
+
+(defun %flat-vector-dsd-set (new-value fv index dsd)
+  (declare (flat-vector fv) (index index))
+  (let ((word-index (+ (* index (%flat-vector-stride fv)) (dsd-index dsd))))
+    (macrolet ((store (type) `(%flat-vector-typed-set fv word-index ,type new-value)))
+      (%flat-vector-dispatch-raw-type (dsd-raw-type dsd) store))))
+
+(defun check-flat-vector-slot-value (new-value dsd dd)
+  (unless (typep new-value (dsd-type dsd))
+    (error 'simple-type-error
+           :datum new-value :expected-type (dsd-type dsd)
+           :format-control "~S is not of type ~S, the type of slot ~S of ~S"
+           :format-arguments (list new-value (dsd-type dsd) (dsd-name dsd)
+                                   (dd-name dd)))))
+
 (defun flat-vector-slot (fv index slot-name)
   "Return the value of the slot named `SLOT-NAME` (compared by STRING=) of
 element INDEX of `FV`, without copying the element. For speed, use the accessors
 made by SB-EXT:DEFINE-FLAT-VECTOR-ACCESSORS."
   (declare (flat-vector fv) (index index))
   (check-flat-vector-index fv index)
-  (let* ((dsd (find-flat-vector-slot fv slot-name))
-         (word-index (+ (* index (%flat-vector-stride fv)) (dsd-index dsd)))
-         (raw-type (dsd-raw-type dsd)))
-    (macrolet ((dispatch ()
-                 `(ecase raw-type
-                    ,@(mapcar (lambda (type)
-                                `((,type) (%flat-vector-typed-ref fv word-index ,type)))
-                              '(t sb-vm:word sb-vm:signed-word single-float double-float
-                                complex-single-float complex-double-float)))))
-      (dispatch))))
+  (%flat-vector-dsd-ref fv index (find-flat-vector-slot fv slot-name)))
 
 (defun (setf flat-vector-slot) (new-value fv index slot-name)
   "Store NEW-VALUE in the slot named `SLOT-NAME` of element INDEX of `FV`."
   (declare (flat-vector fv) (index index))
   (check-flat-vector-index fv index)
-  (let* ((dsd (find-flat-vector-slot fv slot-name))
-         (word-index (+ (* index (%flat-vector-stride fv)) (dsd-index dsd)))
-         (raw-type (dsd-raw-type dsd)))
+  (let ((dsd (find-flat-vector-slot fv slot-name)))
     (when (dsd-read-only dsd)
       (error "Slot ~S of ~S is read-only" (dsd-name dsd) (flat-vector-element-type fv)))
-    (unless (typep new-value (dsd-type dsd))
-      (error 'simple-type-error
-             :datum new-value :expected-type (dsd-type dsd)
-             :format-control "~S is not of type ~S, the type of slot ~S"
-             :format-arguments (list new-value (dsd-type dsd) (dsd-name dsd))))
-    (macrolet ((dispatch ()
-                 `(ecase raw-type
-                    ,@(mapcar (lambda (type)
-                                `((,type) (%flat-vector-typed-set fv word-index ,type
-                                                                  new-value)))
-                              '(t sb-vm:word sb-vm:signed-word single-float double-float
-                                complex-single-float complex-double-float)))))
-      (dispatch))))
+    (check-flat-vector-slot-value new-value dsd (layout-dd (flat-vector-layout fv)))
+    (%flat-vector-dsd-set new-value fv index dsd)))
+
+;;;; Support for the reader, printer, EQUALP and fasl dumping
+
+(defun flat-vector-equalp (x y)
+  (declare (flat-vector x y))
+  (let ((length (flat-vector-length x))
+        (layout (%flat-vector-layout x)))
+    (and (eq layout (%flat-vector-layout y))
+         (= length (flat-vector-length y))
+         (let ((slots (dd-slots (layout-dd layout))))
+           (dotimes (i length t)
+             (dolist (dsd slots)
+               (unless (equalp (%flat-vector-dsd-ref x i dsd)
+                               (%flat-vector-dsd-ref y i dsd))
+                 (return-from flat-vector-equalp nil))))))))
+
+;;; Make a FLAT-VECTOR from the slot values of its elements, element after
+;;; element, each in the order of SLOT-NAMES. This is how a FLAT-VECTOR
+;;; dumped to a fasl file is loaded.
+(defun %flat-vector-from-slot-values (type slot-names values)
+  (declare (list slot-names) (simple-vector values))
+  (let* ((layout (flat-vector-element-layout type))
+         (dd (layout-dd layout))
+         (dsds (mapcar (lambda (name)
+                         (or (find name (dd-slots dd) :key #'dsd-name)
+                             (error "Structure ~S has no slot ~S, ~
+                                     it was redefined after a FLAT-VECTOR of it was dumped"
+                                    type name)))
+                       slot-names))
+         (nslots (length dsds)))
+    (unless (and (= nslots (length (dd-slots dd)))
+                 (zerop (rem (length values) (max nslots 1))))
+      (error "Structure ~S was redefined after a FLAT-VECTOR of it was dumped" type))
+    (let* ((length (if (zerop nslots) 0 (floor (length values) nslots)))
+           (fv (%allocate-flat-vector layout length))
+           (k 0))
+      (declare (index k))
+      (dotimes (i length fv)
+        (dolist (dsd dsds)
+          (let ((value (svref values k)))
+            (check-flat-vector-slot-value value dsd dd)
+            (%flat-vector-dsd-set value fv i dsd))
+          (incf k))))))
+
+;;; Return a simple-vector of the slot values of every element of FV, in
+;;; the order of the structure's DD-SLOTS, and a list of the slot names.
+(defun flat-vector-slot-values (fv)
+  (declare (flat-vector fv))
+  (let* ((slots (dd-slots (layout-dd (flat-vector-layout fv))))
+         (values (make-array (* (flat-vector-length fv) (length slots))))
+         (k 0))
+    (declare (index k))
+    (dotimes (i (flat-vector-length fv))
+      (dolist (dsd slots)
+        (setf (svref values k) (%flat-vector-dsd-ref fv i dsd))
+        (incf k)))
+    (values values (mapcar #'dsd-name slots))))
 
 ;;; Return the index of the first data word of element INDEX of FV after
 ;;; checking that FV holds structures of LAYOUT and that INDEX is in bounds.

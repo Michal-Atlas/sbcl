@@ -930,6 +930,26 @@ with raw (unboxed) slots. A flat vector is not a Lisp @code{vector} or
 vectors keep holding elements of the old definition, and accessing
 them signals an error.
 
+Flat vectors have a printed representation which can be read back,
+one keyword list of slot values per element, like the arguments in
+structure syntax:
+
+@example
+#F(POINT (:X 1 :Y 2) (:X 3 :Y 4))
+#3F(POINT (:X 1))  ; 3 elements, the last one repeated
+#2F(POINT)         ; 2 elements with default slot values
+@end example
+
+Each element is made by calling the structure's default constructor
+with the given arguments, so omitted slots get their default values.
+As for vectors, a numeric argument gives the length and the last
+element is repeated to fill it. Flat vectors are printed in this
+syntax when @code{*print-array*} or @code{*print-readably*} is true, observe
+@code{*print-length*}, @code{*print-level*}, @code{*print-circle*} and @code{*print-pretty*}, can
+appear as literals in files compiled with @code{compile-file}, and are
+@code{equalp} if they have the same element type and length and their
+elements' slots are @code{equalp}.
+
 Flat vectors are available on x86-64 with the generational garbage
 collector.
 

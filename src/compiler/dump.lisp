@@ -525,12 +525,33 @@
                 (dump-integer-as-n-bytes
                  (%simd-pack-512-mask-value x) 8 file)
                 (similar-save-object x file)))
+             #+(and flat-vector (not sb-xc-host))
+             (flat-vector
+              (dump-flat-vector x file)
+              (eq-save-object x file))
              (t
               ;; This probably never happens, since bad things tend to
               ;; be detected during IR1 conversion.
               (error "This object cannot be dumped into a fasl file:~% ~S"
                      x))))))
   (values))
+
+;;; A FLAT-VECTOR is dumped as a call to %FLAT-VECTOR-FROM-SLOT-VALUES with
+;;; its element type, the slot names and all slot values, so that a fasl
+;;; does not depend on the layout of the structure.
+#+(and flat-vector (not sb-xc-host))
+(progn
+(defvar *flat-vectors-being-dumped* nil)
+(defun dump-flat-vector (x file)
+  (when (member x *flat-vectors-being-dumped* :test #'eq)
+    (error "A FLAT-VECTOR which contains itself can not be dumped:~% ~S" x))
+  (let ((*flat-vectors-being-dumped* (cons x *flat-vectors-being-dumped*)))
+    (multiple-value-bind (values names) (flat-vector-slot-values x)
+      (dump-object '%flat-vector-from-slot-values file)
+      (dump-object (flat-vector-element-type x) file)
+      (dump-object names file)
+      (dump-object values file)
+      (dump-fop 'fop-funcall file 3)))))
 
 #+(and (not sb-xc-host) sb-simd-pack-256)
 (defun dump-simd-pack-256 (x file)

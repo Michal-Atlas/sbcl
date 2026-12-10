@@ -139,77 +139,136 @@
                   (simple-reader-error stream "non-list following #S"))))
     (unless (listp body)
       (simple-reader-error stream "non-list following #S: ~S" body))
-    (unless (symbolp (car body))
+    (%sharp-s-instance stream body)))
+
+;;; Make an instance of the structure named by the CAR of BODY by calling its
+;;; default constructor with the keyword arguments in the CDR, as #S does.
+(defun %sharp-s-instance (stream body &optional (syntax "#S"))
+  (unless (symbolp (car body))
+    (simple-reader-error stream
+                         "Structure type is not a symbol: ~S"
+                         (car body)))
+  (let ((classoid (find-classoid (car body) nil)))
+    (unless (typep classoid 'structure-classoid)
       (simple-reader-error stream
-                           "Structure type is not a symbol: ~S"
+                           "~S is not a defined structure type."
                            (car body)))
-    (let ((classoid (find-classoid (car body) nil)))
-      (unless (typep classoid 'structure-classoid)
-        (simple-reader-error stream
-                             "~S is not a defined structure type."
-                             (car body)))
-      (let ((default-constructor
-             (dd-default-constructor
-              (sb-kernel::layout-%info (classoid-layout classoid)))))
-        (unless default-constructor
-          (simple-reader-error
-           stream
-           "The ~S structure does not have a default constructor."
-           (car body)))
-        (when (and (atom (rest body))
-                   (not (null (rest body))))
-          (simple-reader-error stream "improper list for #S: ~S." body))
-        (let ((constructor-args
-               (loop for tail on (rest body) by #'cddr
-                     for slot-name = (car tail)
-                     do
-                     (when (null (cdr tail))
-                       (simple-reader-error
-                        stream
-                        "the arglist for the ~S constructor in #S ~
-                         has an odd length: ~S."
-                        (car body) (rest body)))
-                     (when (or (atom (cdr tail))
-                               (and (atom (cddr tail))
-                                    (not (null (cddr tail)))))
-                       (simple-reader-error
-                        stream
-                        "the arglist for the ~S constructor in #S ~
-                         is improper: ~S."
-                        (car body) (rest body)))
-                     collect (cond ((keywordp slot-name)
-                                    slot-name)
-                                   ((not (typep slot-name 'string-designator))
-                                    (simple-reader-error
-                                     stream
-                                     "a slot name in #S is not a string ~
-                                      designator: ~S."
-                                     slot-name))
-                                   (t
-                                    (warn 'structure-initarg-not-keyword
-                                          :format-control
-                                          "in #S ~S, the use of non-keywords ~
-                                           as slot specifiers is deprecated: ~S."
-                                          :format-arguments
-                                          (list (car body) slot-name))
-                                    (intern (string slot-name) *keyword-package*)))
-                     collect (cadr tail))))
-          (handler-bind ((type-error
-                          (lambda (c)
-                            (let ((context (sb-kernel::type-error-context c))
-                                  (datum (type-error-datum c)))
-                              (when (and (typep context '(cons (eql sb-kernel::struct-context)))
-                                         sb-kernel::*type-error-no-check-restart*
-                                         (contains-marker datum))
-                                (destructuring-bind (head dd-name . dsd-name) context
-                                  (declare (ignore head))
-                                  (let* ((dd (find-defstruct-description dd-name nil))
-                                         (dsd (and dd (find dsd-name (dd-slots dd) :key #'dsd-name)))
-                                         (boxedp (and dsd (eq (dsd-raw-type dsd) t))))
-                                    (when boxedp
-                                      (funcall sb-kernel::*type-error-no-check-restart* datum)))))))))
-            (apply (fdefinition default-constructor) constructor-args)))))))
-
+    (let ((default-constructor
+           (dd-default-constructor
+            (sb-kernel::layout-%info (classoid-layout classoid)))))
+      (unless default-constructor
+        (simple-reader-error
+         stream
+         "The ~S structure does not have a default constructor."
+         (car body)))
+      (when (and (atom (rest body))
+                 (not (null (rest body))))
+        (simple-reader-error stream "improper list for ~A: ~S." syntax body))
+      (let ((constructor-args
+             (loop for tail on (rest body) by #'cddr
+                   for slot-name = (car tail)
+                   do
+                   (when (null (cdr tail))
+                     (simple-reader-error
+                      stream
+                      "the arglist for the ~S constructor in ~A ~
+                       has an odd length: ~S."
+                      (car body) syntax (rest body)))
+                   (when (or (atom (cdr tail))
+                             (and (atom (cddr tail))
+                                  (not (null (cddr tail)))))
+                     (simple-reader-error
+                      stream
+                      "the arglist for the ~S constructor in ~A ~
+                       is improper: ~S."
+                      (car body) syntax (rest body)))
+                   collect (cond ((keywordp slot-name)
+                                  slot-name)
+                                 ((not (typep slot-name 'string-designator))
+                                  (simple-reader-error
+                                   stream
+                                   "a slot name in ~A is not a string ~
+                                    designator: ~S."
+                                   syntax slot-name))
+                                 (t
+                                  (warn 'structure-initarg-not-keyword
+                                        :format-control
+                                        "in ~A ~S, the use of non-keywords ~
+                                         as slot specifiers is deprecated: ~S."
+                                        :format-arguments
+                                        (list syntax (car body) slot-name))
+                                  (intern (string slot-name) *keyword-package*)))
+                   collect (cadr tail))))
+        (handler-bind ((type-error
+                        (lambda (c)
+                          (let ((context (sb-kernel::type-error-context c))
+                                (datum (type-error-datum c)))
+                            (when (and (typep context '(cons (eql sb-kernel::struct-context)))
+                                       sb-kernel::*type-error-no-check-restart*
+                                       (contains-marker datum))
+                              (destructuring-bind (head dd-name . dsd-name) context
+                                (declare (ignore head))
+                                (let* ((dd (find-defstruct-description dd-name nil))
+                                       (dsd (and dd (find dsd-name (dd-slots dd) :key #'dsd-name)))
+                                       (boxedp (and dsd (eq (dsd-raw-type dsd) t))))
+                                  (when boxedp
+                                    (funcall sb-kernel::*type-error-no-check-restart* datum)))))))))
+          (apply (fdefinition default-constructor) constructor-args))))))
+
+;;;; reading flat vectors: the #F readmacro
+
+;;; #F(NAME (:SLOT VALUE ...) ...) reads a FLAT-VECTOR of the structure NAME,
+;;; each element made as by #S(NAME :SLOT VALUE ...). With a numeric argument
+;;; N, the vector has N elements, the last given element being repeated (or
+;;; default constructed elements, if none is given), as #N( does for vectors.
+#+flat-vector
+(defun sharp-F (stream sub-char numarg)
+  (declare (ignore sub-char))
+  (when *read-suppress*
+    (read stream t nil t)
+    (return-from sharp-F nil))
+  (let* ((*bq-error*
+          (if (zerop *backquote-depth*)
+              *bq-error*
+              "Comma inside backquoted flat vector (not a list or general vector.)"))
+         (body (if (char= (read-char stream t) #\( )
+                   (let ((*backquote-depth* 0))
+                     (read-list stream nil))
+                   (simple-reader-error stream "non-list following #F")))
+         (name (car body))
+         (elements (cdr body))
+         (count (handler-case (length elements)
+                  (type-error ()
+                    (simple-reader-error stream "improper list for #F: ~S" body)))))
+    (declare (index count))
+    (when (null body)
+      (simple-reader-error stream "missing structure type in #F()"))
+    (let ((layout (handler-case (flat-vector-element-layout name)
+                    (error (c)
+                      (simple-reader-error stream "~A" c)))))
+      (when (and numarg (> count numarg))
+        (simple-reader-error stream "Flat vector longer than the specified length: #~D~S."
+                             numarg body))
+      (flet ((element (plist)
+               (unless (listp plist)
+                 (simple-reader-error stream "#F element is not a list: ~S" plist))
+               (let ((instance (%sharp-s-instance stream (cons name plist) "#F")))
+                 (unless (eq (%instance-layout instance) layout)
+                   (simple-reader-error
+                    stream "The constructor of ~S made ~S, which is not of exactly that type."
+                    name instance))
+                 instance)))
+        (let ((fv (%allocate-flat-vector layout (or numarg count)))
+              (last nil))
+          (loop for plist in elements
+                for i from 0
+                do (%flat-vector-store-instance fv i (setq last (element plist))))
+          (when (and numarg (< count numarg))
+            (let ((filler (or last (element nil))))
+              (loop for i from count below numarg
+                    do (%flat-vector-store-instance fv i filler))))
+          fv)))))
+
 ;;;; reading numbers: the #B, #C, #O, #R, and #X readmacros
 
 (defun sharp-B (stream sub-char numarg)
@@ -333,6 +392,21 @@
                        (i sb-vm:instance-data-start (1+ i)))
                       ((>= i len))
                     (process (%instance-ref tree i) (lambda (nv d) (%instance-set d i nv))))))))
+            #+flat-vector
+            (flat-vector
+             (let ((dd (layout-dd (%flat-vector-layout tree))))
+               (dotimes (i (flat-vector-length tree))
+                 (dolist (dsd (dd-slots dd))
+                   (when (eq (dsd-raw-type dsd) t)
+                     (let ((value (%flat-vector-dsd-ref tree i dsd)))
+                       (process value
+                                (lambda (nv d) (%flat-vector-dsd-set nv d i dsd))
+                                (when (and type-check
+                                           (neq (dsd-type dsd) t)
+                                           (contains-marker value))
+                                  (lambda ()
+                                    (check-flat-vector-slot-value
+                                     (%flat-vector-dsd-ref tree i dsd) dsd dd))))))))))
             (funcallable-instance
              ;; ASSUMPTION: all funcallable instances have at least 1 slot
              ;; accessible via FUNCALLABLE-INSTANCE-INFO.
@@ -647,6 +721,7 @@
   (set-dispatch-macro-character #\# #\x #'sharp-X)
   (set-dispatch-macro-character #\# #\a #'sharp-A)
   (set-dispatch-macro-character #\# #\s #'sharp-S)
+  #+flat-vector (set-dispatch-macro-character #\# #\f #'sharp-F)
   (set-dispatch-macro-character #\# #\= #'sharp-equal)
   (set-dispatch-macro-character #\# #\# #'sharp-sharp)
   (set-dispatch-macro-character #\# #\+ #'sharp-plus-minus)

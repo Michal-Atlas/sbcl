@@ -1963,11 +1963,67 @@ variable: an unreadable object representing the error is printed instead.")
             (t
              (write-string "broken weak pointer" stream))))))
 
+;;; #F(NAME (:SLOT VALUE ...) ...), one keyword plist per element, read back
+;;; by SHARP-F. Like vectors, only the type and length are shown when
+;;; *PRINT-ARRAY* is NIL.
 #+flat-vector
+(progn
+(defun output-flat-vector (fv stream)
+  (declare (flat-vector fv))
+  (let ((name (flat-vector-element-type fv))
+        (slots (dd-slots (layout-dd (%flat-vector-layout fv))))
+        (length (flat-vector-length fv)))
+    (cond
+      ((not (or *print-array* *print-readably*))
+       (print-unreadable-object (fv stream :identity t)
+         (format stream "~S ~S ~D" 'flat-vector name length)))
+      (*print-pretty*
+       (pprint-logical-block (stream nil :prefix "#F(" :suffix ")")
+         (write name :stream stream)
+         (dotimes (i length)
+           (write-char #\space stream)
+           (pprint-newline :linear stream)
+           (pprint-pop)
+           (pprint-logical-block (stream nil :prefix "(" :suffix ")")
+             (let ((remaining slots))
+               (when remaining
+                 (loop (pprint-pop)
+                       (let ((dsd (pop remaining)))
+                         (output-symbol (dsd-name dsd) *keyword-package* stream)
+                         (write-char #\space stream)
+                         (pprint-newline :miser stream)
+                         (output-object (%flat-vector-dsd-ref fv i dsd) stream))
+                       (unless remaining (return))
+                       (write-char #\space stream)
+                       (pprint-newline :linear stream))))))))
+      (t
+       (let ((limit (or (and (not *print-readably*) *print-length*)
+                        most-positive-fixnum)))
+         (descend-into (stream)
+           (write-string "#F(" stream)
+           (write name :stream stream)
+           (dotimes (i length)
+             (when (>= i limit)
+               (write-string " ..." stream)
+               (return))
+             (write-char #\space stream)
+             (descend-into (stream)
+               (write-char #\( stream)
+               (do ((index 0 (1+ index))
+                    (remaining slots (cdr remaining)))
+                   ((or (null remaining) (>= index limit))
+                    (when remaining (write-string " ..." stream)))
+                 (declare (type index index))
+                 (unless (zerop index) (write-char #\space stream))
+                 (let ((dsd (first remaining)))
+                   (output-symbol (dsd-name dsd) *keyword-package* stream)
+                   (write-char #\space stream)
+                   (output-object (%flat-vector-dsd-ref fv i dsd) stream)))
+               (write-char #\) stream)))
+           (write-char #\) stream)))))))
+
 (defmethod print-object ((fv flat-vector) stream)
-  (print-unreadable-object (fv stream :identity t)
-    (format stream "~S ~S ~D" 'flat-vector
-            (flat-vector-element-type fv) (flat-vector-length fv))))
+  (output-flat-vector fv stream)))
 
 (defmethod print-object ((component code-component) stream)
   (print-unreadable-object (component stream)

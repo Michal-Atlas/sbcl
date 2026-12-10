@@ -611,6 +611,12 @@
                   ((pathnamep key) (instance-sxhash key))
                   (t
                    (structure-object-psxhash key depthoid))))
+           ;; Consistent with FLAT-VECTOR-EQUALP, which requires EQ layouts
+           ;; and equal lengths. Elements are not mixed in.
+           #+flat-vector
+           (flat-vector
+            (mix (layout-clos-hash (%flat-vector-layout key))
+                 (flat-vector-length key)))
            (list
             (cond ((null key)
                    (the fixnum 480929))

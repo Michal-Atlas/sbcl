@@ -401,6 +401,13 @@
              (grovel (row-major-aref value i))))
           ;; Don't process and hold on to compiler data
           ((or nlx-info sset-element))
+          #+(and flat-vector (not sb-xc-host))
+          (flat-vector
+           (let ((slots (dd-slots (layout-dd (%flat-vector-layout value)))))
+             (dotimes (i (flat-vector-length value))
+               (dolist (dsd slots)
+                 (when (eq (dsd-raw-type dsd) t)
+                   (grovel (%flat-vector-dsd-ref value i dsd)))))))
           (instance
            ;; Behold the wonderfully clear sense of this-
            ;;  WHEN (EMIT-MAKE-LOAD-FORM VALUE)

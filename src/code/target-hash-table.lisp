@@ -676,7 +676,7 @@
   (typecase key
     ;; Types requiring special treatment. Note that PATHNAME and
     ;; HASH-TABLE are caught by the STRUCTURE-OBJECT test.
-    ((or array cons number character structure-object)
+    ((or array cons number character structure-object #+flat-vector flat-vector)
      (values (clip-hash (psxhash key)) nil))
     (symbol (values (clip-hash (symbol-hash key)) nil))
     ;; INSTANCE at this point means STANDARD-OBJECT and CONDITION,
