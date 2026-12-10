@@ -110,14 +110,16 @@
     (declare (notinline len2))
     (let ((acc 0d0))
       (declare (double-float acc))
-      (dotimes (i n acc)
+      (dotimes (i n)
         (let ((v (vec2* (make-vec2 :x 3d0 :y 4d0) (float i 1d0))))
-          (incf acc (len2 v)))))))
+          (incf acc (len2 v))))
+      ;; A fixnum, so that returning the result doesn't allocate.
+      (values (truncate acc)))))
 
 (defun slot-arithmetic (a b)
   (declare (vec2 a b))
   (let ((c (vec2+ a (vec2* b 2d0))))
-    (+ (vec2-x c) (vec2-y c))))
+    (values (truncate (+ (vec2-x c) (vec2-y c))))))
 
 (defun step-body (b)
   (declare (body b))
@@ -125,9 +127,9 @@
   nil)
 
 (with-test (:name (:value-struct :results))
-  (assert (= (local-function-args 3) (* 25 (+ 0 1 4))))
-  (assert (= (slot-arithmetic (make-vec2 :x 1d0 :y 1d0) (make-vec2 :x 1d0 :y 2d0))
-             8d0))
+  (assert (eql (local-function-args 3) (* 25 (+ 0 1 4))))
+  (assert (eql (slot-arithmetic (make-vec2 :x 1d0 :y 1d0) (make-vec2 :x 1d0 :y 2d0))
+               8))
   (let ((b (make-body :pos (make-vec2 :x 2d0 :y 4d0))))
     (step-body b)
     (assert (equalp (body-pos b) (make-vec2 :x 3d0 :y 6d0)))))

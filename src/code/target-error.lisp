@@ -1608,7 +1608,9 @@ exists (including the case where it's been deleted with DELETE-PACKAGE)."))
 
 (define-condition value-struct-identity-error (error)
   ((objects :initarg :objects :initform nil
-            :reader value-struct-identity-error-objects))
+            :reader value-struct-identity-error-objects
+            :documentation "The arguments of the call to EQ that signaled
+the error."))
   (:report (lambda (condition stream)
              (format stream "EQ is not defined on value structures: ~
                              they have no identity. Use EQL or EQUALP.~
