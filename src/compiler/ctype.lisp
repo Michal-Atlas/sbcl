@@ -213,7 +213,7 @@
            (keyword-lvars (nthcdr (+ n-req (length opt)) call-args))
            (const-keysp (check-key-args-constant keyword-lvars))
            (n-call-args (length call-args)))
-      (dolist (slot (dd-slots dd))
+      (dolist (slot (dd-user-slots dd))
         (let ((name (dsd-name slot))
               (suppliedp :maybe)
               (lambda-list-element nil))

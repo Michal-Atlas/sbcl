@@ -21,6 +21,7 @@
 (defconstant +dd-pure+       #b001000) ; :PURE T was specified
 (defconstant +dd-varylen+    #b010000)
 (defconstant +dd-nullenv+    #b100000)
+(defconstant +dd-value+     #b1000000) ; (:VALUE T) was specified [nonstandard]
 
 ;;; The DEFSTRUCT-DESCRIPTION structure holds compile-time information
 ;;; about a structure type.
@@ -82,7 +83,12 @@
 
   ;; the argument to the PRINT-FUNCTION or PRINT-OBJECT option.
   ;; NIL if the option was given with no argument.
-  (printer-fname nil :type (or cons symbol)))
+  (printer-fname nil :type (or cons symbol))
+  ;; NIL, or the user-visible slots when that differs from SLOTS. They differ
+  ;; when a slot holds a value structure inline: SLOTS then lists the
+  ;; storage ("leaf") slots, and the entry here for such a slot is
+  ;; (LOGICAL-DSD . LEAF-DSDS). Other entries are DSDs that are also in SLOTS.
+  (logical-slots nil :type list))
 (declaim (freeze-type defstruct-description))
 (!set-load-form-method defstruct-description (:host :xc :target))
 
@@ -494,6 +500,16 @@
              (:constructor !alloc-structure-classoid (%bits name))
              (:copier nil)))
 
+;;; VALUE-STRUCTURE-CLASSOID is the classoid of a DEFSTRUCT with the (:VALUE T)
+;;; option. Instances are immutable and have no identity, so the compiler may
+;;; take them apart into their slots, keep those in registers, and box again
+;;; (allocate a fresh instance) whenever it likes. A value structure type is
+;;; always sealed.
+(defstruct (value-structure-classoid
+             (:include structure-classoid)
+             (:constructor !alloc-value-structure-classoid (%bits name))
+             (:copier nil)))
+
 ;;;; classoid namespace
 
 ;;; We use an indirection to allow forward referencing of class
@@ -534,7 +550,8 @@
                              (:copier nil)))
 
 (declaim (freeze-type built-in-classoid condition-classoid
-                      standard-classoid static-classoid))
+                      standard-classoid static-classoid
+                      value-structure-classoid))
 
 ;;; Return the name of the global hashset that OBJ (a CTYPE instance)
 ;;; would be stored in, if it were stored in one.

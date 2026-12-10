@@ -1532,9 +1532,12 @@
          (let ((fun (combination-lambda node)))
            (unless (functional-kind-eq fun deleted zombie)
              (accumulate-optimistic-arg-types node fun)
-             (if (functional-kind-eq fun let)
-                 (propagate-let-args node fun)
-                 (propagate-local-call-args node fun)))))
+             (cond ((functional-kind-eq fun let)
+                    (maybe-split-value-let-vars node fun)
+                    (propagate-let-args node fun))
+                   (t
+                    (maybe-split-value-params fun)
+                    (propagate-local-call-args node fun))))))
         (:error
          (clear-reoptimize-args))
         ((:full :unknown-keys)

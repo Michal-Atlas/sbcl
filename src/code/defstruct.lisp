@@ -48,6 +48,18 @@
                             (%make-structure-instance-allocator ,dd ,slot-specs ',slot-vars))
                       ,@slot-vars)))))
 
+;;; Make a value structure of type NAME from the values of its storage
+;;; slots, in DD-SLOTS order. Slots holding a value structure inline are
+;;; given as their leaves. No type checks are made.
+(sb-xc:defmacro %make-value (name &rest leaves)
+  (let ((dd (layout-info (compiler-layout-or-lose name))))
+    (aver (= (length leaves) (length (dd-slots dd))))
+    `(%make-structure-instance-macro
+      ,dd
+      ',(mapcar (lambda (dsd) (list* :slot (dsd-raw-type dsd) (dsd-index dsd)))
+                (dd-slots dd))
+      ,@leaves)))
+
 (sb-xc:defmacro %new-instance (layout size)
   `(let* ((l ,layout)
           (i (truly-the ,(if (constantp layout) (layout-classoid layout) 'instance)
@@ -101,6 +113,7 @@
 (defmacro dd-named (dd) `(logtest (dd-flags ,dd) +dd-named+))
 (defmacro dd-pure (dd) `(logtest (dd-flags ,dd) +dd-pure+))
 (defmacro dd-null-lexenv-p (dd) `(logtest (dd-flags ,dd) +dd-nullenv+))
+(defmacro dd-value-p (dd) `(logtest (dd-flags ,dd) +dd-value+))
 (defun dd-print-option (dd)
   (cond ((logtest (dd-flags dd) +dd-printfun+) :print-function)
         ((logtest (dd-flags dd) +dd-printobj+) :print-object)))
@@ -260,7 +273,7 @@
     (dolist (ctor (dd-constructors dd))
       (with-single-package-locked-error
           (:symbol (car ctor) "defining ~s as a constructor for ~s structure" name)))
-    (dolist (dsd (dd-slots dd))
+    (dolist (dsd (dd-user-slots dd))
       (awhen (dsd-accessor-name dsd)
         (with-single-package-locked-error
             (:symbol it "defining ~s as an accessor for ~s structure" name))))))
@@ -272,7 +285,7 @@
 (defun accessor-definitions (dd defuns)
   (if defuns
       ;; Return the ordinary toplevel (usually, anyway) defuns
-      (loop for dsd in (dd-slots dd)
+      (loop for dsd in (dd-user-slots dd)
             for accessor-name = (dsd-accessor-name dsd)
             unless (accessor-inherited-data accessor-name dd)
             nconc (dx-let ((key (cons dd dsd)))
@@ -303,7 +316,8 @@
                      ;; accessor is the global defun
                      (accessor (dsd-accessor-name dsd)))
             (declare (dynamic-extent key))
-            (result (if (or (dsd-read-only dsd) (not (dsd-always-boundp dsd)))
+            (result (if (or (dsd-read-only dsd) (not (dsd-always-boundp dsd))
+                            (not accessor))
                         `(named-lambda (setf ,name) (#1=#:v #2=#:x)
                            ,@(if (eql (dsd-type dsd) 't)
                                  ;; no typecheck
@@ -311,7 +325,7 @@
                                  `(,(slot-access-transform :setf `(#1# (truly-the ,(dd-name dd) #2#))
                                                            key :function t))))
                         `'(setf ,accessor))
-                    (if (not (dsd-always-boundp dsd))
+                    (if (or (not (dsd-always-boundp dsd)) (not accessor))
                         `(named-lambda ,name (#2#)
                            ,(if (dsd-safe-p dsd)
                                 ;; Most slots are safe-p (type-safe for reading),
@@ -415,11 +429,21 @@
            (%defstruct ',dd ',inherits (sb-c:source-location))
            (eval-when (:compile-toplevel :load-toplevel :execute)
              (%compiler-defstruct ',dd ',inherits))
+           ;; A value structure can't have subtypes, which is what lets
+           ;; the compiler take one apart into its slots.
+           ,@(when (dd-value-p dd)
+               `((declaim (freeze-type ,(dd-name dd)))
+                 ;; Inlined constructors let the compiler see each slot value.
+                 ,@(when (dd-constructors dd)
+                     `((declaim (inline ,@(mapcar #'car (dd-constructors dd))))))))
            ,@(when (eq expanding-into-code-for :target)
                `(,@(let ((defuns
                           `(,@(awhen (dd-copier-name dd)
                                 `((sb-c:xdefun ,(dd-copier-name dd) :copier nil (instance)
-                                    (copy-structure (the ,(dd-name dd) instance)))))
+                                    ,(if (dd-value-p dd)
+                                         ;; No identity, so no need to copy.
+                                         `(the ,(dd-name dd) instance)
+                                         `(copy-structure (the ,(dd-name dd) instance))))))
                             ,@(awhen (dd-predicate-name dd)
                                 `((sb-c:xdefun ,(dd-predicate-name dd) :predicate nil (object)
                                     (typep object ',(dd-name dd)))))
@@ -646,6 +670,7 @@
       :initial-offset ; exactly 1 argument
       :pure           ; exactly 1 argument [nonstandard]
       :type           ; exactly 1 argument
+      :value          ; exactly 1 argument [nonstandard]
       :conc-name      ; 0 or 1 arg
       :copier         ; "
       :predicate      ; "
@@ -662,7 +687,7 @@
          (arg-p (consp args))
          (arg (if arg-p (car args)))
          (name (dd-name dd)))
-    (declare (type (unsigned-byte 9) seen-options)) ; mask over DD-OPTION-NAMES
+    (declare (type (unsigned-byte #.(length +dd-option-names+)) seen-options))
     (when bit
       (if (logbitp bit seen-options)
           (error "More than one ~S option is not allowed" keyword)
@@ -670,7 +695,7 @@
       (multiple-value-bind (syntax-group winp)
           (cond ; Perform checking per comment at +DD-OPTION-NAMES+.
             ((= bit 0) (values 0 (and arg-p (proper-list-p args)))) ; >1 arg
-            ((< bit 4) (values 1 (and arg-p (not (cdr args))))) ; exactly 1
+            ((< bit 5) (values 1 (and arg-p (not (cdr args))))) ; exactly 1
             (t         (values 2 (or (not args) (singleton-p args))))) ; 0 or 1
         (unless winp
           (if (proper-list-p option)
@@ -751,6 +776,9 @@ requires exactly~;accepts at most~] one argument" keyword syntax-group)
       (:pure
        (setf (dd-flags dd) (logior (logandc2 (dd-flags dd) +dd-pure+)
                                    (if arg +dd-pure+ 0))))
+      (:value
+       (setf (dd-flags dd) (logior (logandc2 (dd-flags dd) +dd-value+)
+                                   (if arg +dd-value+ 0))))
       (t
        (error "unknown DEFSTRUCT option:~%  ~S" option)))
     seen-options))
@@ -775,6 +803,11 @@ requires exactly~;accepts at most~] one argument" keyword syntax-group)
                         ;; saying "unrecognized" when it means "bad syntax"
                         (error "unrecognized DEFSTRUCT option: ~S" option)))
                  dd seen-options))))
+    (when (dd-value-p dd)
+      (unless (eq (dd-type dd) 'structure)
+        (error "The DEFSTRUCT option ~S can't be used with ~S." :value :type))
+      (when (dd-include dd)
+        (error "A value structure can't use ~S." :include)))
     (case (dd-type dd)
       (structure
        (when (dd-offset dd)
@@ -890,7 +923,11 @@ unless :NAMED is also specified.")))
       (dolist (slot-description slot-descriptions)
         (let ((comparator
                (nth-value 1 (parse-1-dsd proto-classoid dd slot-description))))
-          (comparator-list comparator)))
+          (if (listp comparator) ; a slot holding a value structure inline
+              (dolist (c comparator) (comparator-list c))
+              (comparator-list comparator))))
+      (unless (some #'consp (dd-logical-slots dd))
+        (setf (dd-logical-slots dd) nil))
       (when (dd-class-p dd)
         (multiple-value-bind (bitmap any-raw) (calculate-dd-bitmap dd)
           (when any-raw (setf (dd-%element-type dd) '*))
@@ -914,6 +951,64 @@ unless :NAMED is also specified.")))
       (let ((data (svref *raw-slot-data* i)))
         (when (csubtypep ctype (specifier-type (raw-slot-data-raw-type data)))
           (return i))))))
+
+;;; Return the DEFSTRUCT-DESCRIPTION of the value structure named by TYPE, if
+;;; TYPE is a symbol naming one. A slot of such a type is stored inline.
+(defun value-struct-dd (type)
+  (when (and type (symbolp type))
+    (let ((layout (info :type :compiler-layout type)))
+      (when layout
+        (let ((dd (layout-info layout)))
+          (when (and (defstruct-description-p dd) (dd-value-p dd))
+            dd))))))
+
+;;; Return the user-visible slots of DD. This differs from DD-SLOTS
+;;; (which lists the storage) when a slot holds a value structure inline.
+(defun dd-user-slots (dd)
+  (let ((logical (dd-logical-slots dd)))
+    (if logical
+        (mapcar (lambda (x) (if (consp x) (car x) x)) logical)
+        (dd-slots dd))))
+
+;;; If DSD is a user-visible slot of DD holding a value structure inline,
+;;; return the list of storage DSDs that hold its leaves, in order, and T.
+(defun dsd-inline-leaves (dd dsd)
+  (dolist (x (dd-logical-slots dd) (values nil nil))
+    (when (and (consp x) (eq (car x) dsd))
+      (return (values (cdr x) t)))))
+
+;;; True while parsing the storage slots ("leaves") of an inline slot.
+;;; Leaves have no accessor and aren't user-visible slots.
+(defvar *inline-leaf-p* nil)
+
+;;; Parse a slot NAME of DD whose type INNER is a value structure.
+;;; Its storage is one leaf slot per storage slot of INNER (recursively
+;;; flattened already). Return the logical DSD and the list of comparators
+;;; for the leaves. INCLUDED-LEAVES are the corresponding leaves of the
+;;; included structure, if the slot is inherited.
+(defun parse-inline-dsd (proto-classoid dd name type default accessor-name
+                         read-only inner spec &optional included-leaves)
+  (collect ((leaves) (comparators))
+    (let ((*inline-leaf-p* t))
+      (loop for inner-leaf in (dd-slots inner)
+            for i from 0
+            do (multiple-value-bind (leaf comparator)
+                   (parse-1-dsd proto-classoid dd
+                                `(,(symbolicate name "." (dsd-name inner-leaf)) nil
+                                  :type ,(dsd-type inner-leaf) :read-only ,read-only)
+                                (nth i included-leaves))
+                 (leaves leaf)
+                 (comparators comparator))))
+    (let ((dsd (make-dsd name type accessor-name
+                         (pack-dsd-bits (if (leaves)
+                                            (dsd-index (first (leaves)))
+                                            (dd-length dd))
+                                        read-only t t nil nil)
+                         default)))
+      (push (cons dsd spec) *dsd-source-form*)
+      (setf (dd-logical-slots dd)
+            (nconc (dd-logical-slots dd) (list (cons dsd (leaves)))))
+      (values dsd (comparators)))))
 
 ;;; Parse a slot description for DEFSTRUCT, add it to the description
 ;;; and return it. If supplied, INCLUDED-SLOT is used to get the default,
@@ -973,9 +1068,10 @@ unless :NAMED is also specified.")))
                             (dd-name parent))
             (%program-error "duplicate slot name ~S" name))))
 
-    (setf accessor-name (if (dd-conc-name defstruct)
-                            (symbolicate (dd-conc-name defstruct) name)
-                            name))
+    (setf accessor-name (cond (*inline-leaf-p* nil)
+                              ((dd-conc-name defstruct)
+                               (symbolicate (dd-conc-name defstruct) name))
+                              (t name)))
     (let ((predicate-name (dd-predicate-name defstruct)))
       (when (eql accessor-name predicate-name)
         ;; Some adventurous soul has named a slot so that its accessor
@@ -1013,6 +1109,22 @@ unless :NAMED is also specified.")))
       (setf type (cond ((not type-p) inherited-type)
                        ((eq inherited-type t) type)
                        (t `(and ,inherited-type ,type)))))
+
+    ;; Slots of a value structure are immutable.
+    (when (dd-value-p defstruct)
+      (setq read-only t))
+
+    ;; A slot whose type names a value structure holds it inline.
+    (let ((inner (and (not included-slot) (not *inline-leaf-p*)
+                      (eq (dd-type defstruct) 'structure)
+                      (not (dd-alternate-metaclass defstruct))
+                      (value-struct-dd type))))
+      (when inner
+        (when (eq (dd-name inner) (dd-name defstruct))
+          (error "A value structure can't contain itself: ~S" (dd-name inner)))
+        (return-from parse-1-dsd
+          (parse-inline-dsd proto-classoid defstruct name type default accessor-name
+                            read-only inner spec))))
 
     #+sb-xc-host
     ;; Test whether the type can hold NIL. This avoids a bootstrapping
@@ -1104,6 +1216,9 @@ unless :NAMED is also specified.")))
                           default)))
       (push (cons dsd spec) *dsd-source-form*)
       (setf (dd-slots defstruct) (nconc (dd-slots defstruct) (list dsd)))
+      (unless *inline-leaf-p*
+        (setf (dd-logical-slots defstruct)
+              (nconc (dd-logical-slots defstruct) (list dsd))))
       (let ((comparator
              ;; this is enough specialization for now
              (cond ((csubtypep ctype (specifier-type 'character)) 'char-equal)
@@ -1154,14 +1269,16 @@ unless :NAMED is also specified.")))
                  (included-dd (layout-dd included-layout)))
             (when (dd-alternate-metaclass included-dd)
               (error "can't :INCLUDE class ~S (has alternate metaclass)"
-                     included-name)))))
+                     included-name))
+            (when (dd-value-p included-dd)
+              (error "can't :INCLUDE ~S (a value structure)" included-name)))))
 
       ;; A few more sanity checks: every allegedly modified slot exists
       ;; and no name appears more than once.
       (flet ((included-slot-name (slot-desc)
                (if (atom slot-desc) slot-desc (car slot-desc))))
         (mapl (lambda (slots &aux (name (included-slot-name (car slots))))
-                (unless (find name (dd-slots included-structure)
+                (unless (find name (dd-user-slots included-structure)
                               :test #'string= :key #'dsd-name)
                   (%program-error "slot name ~S not present in included structure"
                                  name))
@@ -1183,9 +1300,13 @@ unless :NAMED is also specified.")))
       (setf (dd-inherited-accessor-alist dd)
             (dd-inherited-accessor-alist included-structure))
       (collect ((comparator-list))
-        (dolist (included-slot (dd-slots included-structure)
-                               (comparator-list))
-          (let* ((included-name (dsd-name included-slot))
+        (dolist (included-entry (or (dd-logical-slots included-structure)
+                                    (dd-slots included-structure))
+                                (comparator-list))
+          (let* ((included-slot (if (consp included-entry)
+                                    (car included-entry)
+                                    included-entry))
+                 (included-name (dsd-name included-slot))
                  (modified (or (find included-name modified-slots
                                      :key (lambda (x) (if (atom x) x (car x)))
                                      :test #'string=)
@@ -1203,8 +1324,24 @@ unless :NAMED is also specified.")))
                        (dd-inherited-accessor-alist dd)
                        :test #'eq :key #'car))
             (multiple-value-bind (new-slot comparator)
-                (parse-1-dsd proto-classoid dd modified included-slot)
-              (comparator-list comparator)
+                (if (consp included-entry)
+                    ;; An inherited slot holding a value structure inline.
+                    (parse-inline-dsd
+                     proto-classoid dd included-name (dsd-type included-slot)
+                     (if (and (consp modified) (cdr modified))
+                         (second modified)
+                         (dsd-default included-slot))
+                     (if (dd-conc-name dd)
+                         (symbolicate (dd-conc-name dd) included-name)
+                         included-name)
+                     (dsd-read-only included-slot)
+                     (value-struct-dd (dsd-type included-slot))
+                     modified
+                     (cdr included-entry))
+                    (parse-1-dsd proto-classoid dd modified included-slot))
+              (if (listp comparator)
+                  (dolist (c comparator) (comparator-list c))
+                  (comparator-list comparator))
               (when (and (dsd-safe-p included-slot) (not (dsd-safe-p new-slot)))
                 ;; XXX: notify?
                 ))))))))
@@ -1265,10 +1402,11 @@ unless :NAMED is also specified.")))
            (%redefine-defstruct classoid old-layout layout)
            (let ((old-dd (layout-info old-layout)))
              (when (defstruct-description-p old-dd)
-               (dolist (slot (dd-slots old-dd))
-                 (fmakunbound (dsd-accessor-name slot))
-                 (unless (dsd-read-only slot)
-                   (fmakunbound `(setf ,(dsd-accessor-name slot)))))))
+               (dolist (slot (dd-user-slots old-dd))
+                 (when (dsd-accessor-name slot)
+                   (fmakunbound (dsd-accessor-name slot))
+                   (unless (dsd-read-only slot)
+                     (fmakunbound `(setf ,(dsd-accessor-name slot))))))))
            (setq layout (classoid-layout classoid))))
     ;; Don't want to (setf find-classoid) on a built-in-classoid
     (unless (and (built-in-classoid-p classoid)
@@ -1291,6 +1429,10 @@ unless :NAMED is also specified.")))
                               &optional
                                 (fun-or-macro :macro)
                                 (external-unbound-handling nil))
+  (multiple-value-bind (leaves inlinep) (dsd-inline-leaves (car slot-key) (cdr slot-key))
+    (when inlinep
+      (return-from slot-access-transform
+        (inline-slot-access-transform operation args slot-key fun-or-macro leaves))))
   (binding* ((dd (car slot-key))
              (dsd (cdr slot-key))
              ((reader writer) (dsd-primitives dsd dd))
@@ -1354,6 +1496,45 @@ unless :NAMED is also specified.")))
                   #2#)
                `(let ((#1# #3#) (#2# #4#)) (,writer #1# ,index #2#) #2#))))))))
 
+;;; Like SLOT-ACCESS-TRANSFORM, for a slot holding a value structure inline
+;;; in the storage slots LEAVES. Reading builds a value structure from the
+;;; leaves (which the compiler can take apart again without allocating);
+;;; writing stores each leaf. Writing is not atomic.
+(defun inline-slot-access-transform (operation args slot-key fun-or-macro leaves)
+  (let* ((dd (car slot-key))
+         (dsd (cdr slot-key))
+         (inner (or (value-struct-dd (dsd-type dsd))
+                    (error "~S is not a value structure type" (dsd-type dsd))))
+         (instance (make-symbol "INSTANCE")))
+    (ecase operation
+      (:read
+       (when (singleton-p args)
+         `(let ((,instance (the ,(dd-name dd) ,(car args))))
+            (%make-value ,(dd-name inner)
+                         ,@(mapcar (lambda (leaf)
+                                     `(truly-the ,(dsd-type leaf)
+                                                 (,(dsd-primitives leaf dd) ,instance
+                                                  ,(dsd-index leaf))))
+                                   leaves)))))
+      (:setf
+       (when (and (listp args) (singleton-p (cdr args)))
+         (multiple-value-bind (newval-form instance-form)
+             (ecase fun-or-macro
+               (:function (values (first args) (second args)))
+               (:macro (values (second args) (first args))))
+           (let* ((value (make-symbol "VALUE"))
+                  (bindings `((,instance (the ,(dd-name dd) ,instance-form))
+                              (,value (the ,(dd-name inner) ,newval-form)))))
+             `(let ,(if (eq fun-or-macro :function) (reverse bindings) bindings)
+                ,@(mapcar (lambda (leaf inner-leaf)
+                            `(,(nth-value 1 (dsd-primitives leaf dd))
+                              ,instance ,(dsd-index leaf)
+                              (truly-the ,(dsd-type leaf)
+                                         (,(dsd-primitives inner-leaf inner) ,value
+                                          ,(dsd-index inner-leaf)))))
+                          leaves (dd-slots inner))
+                ,value))))))))
+
 ;;; Apply TRANSFORM - a special indicator stored in :SOURCE-TRANSFORM
 ;;; for a DEFSTRUCT copier, accessor, or predicate - to SEXPR.
 ;;; NAME is needed to select between the reader and writer transform.
@@ -1371,7 +1552,9 @@ unless :NAMED is also specified.")))
                          (arg (cadr sexpr)))
                      (ecase snippet
                       (:predicate `(sb-c::%instance-typep ,arg ',type))
-                      (:copier `(copy-structure (the ,type ,arg)))))))
+                      (:copier (if (dd-value-p (car transform))
+                                   `(the ,type ,arg)
+                                   `(copy-structure (the ,type ,arg))))))))
                 (t
                  (slot-access-transform (if (consp name) :setf :read)
                                         (cdr sexpr) transform :function)))))
@@ -1390,9 +1573,9 @@ unless :NAMED is also specified.")))
         ;; FIXME: shouldn't this undeclare any constructors too?
         (undefine-fun-name (dd-copier-name info))
         (undefine-fun-name (dd-predicate-name info))
-        (dolist (slot (dd-slots info))
+        (dolist (slot (dd-user-slots info))
           (let ((fun (dsd-accessor-name slot)))
-            (unless (accessor-inherited-data fun info)
+            (unless (or (not fun) (accessor-inherited-data fun info))
               (undefine-fun-name fun)
               (unless (dsd-read-only slot)
                 (undefine-fun-name `(setf ,fun)))))))
@@ -1487,7 +1670,7 @@ unless :NAMED is also specified.")))
       (when check-inlining (push it fnames))
       (setf (info :function :source-transform it) (cons dd :predicate)))
 
-    (dolist (dsd (dd-slots dd))
+    (dolist (dsd (dd-user-slots dd))
       (let ((accessor-name (dsd-accessor-name dsd)))
         ;; Why this WHEN guard here, if there is neither a standards-specified
         ;; nor implementation-specific way to skip defining an accessor? Dunno.
@@ -1815,10 +1998,13 @@ or they must be declared locally notinline at each call site.~@:>"
       (multiple-value-bind (class constructor)
           (acond ((cdr (dd-alternate-metaclass info))
                   (values (first it) (second it)))
+                 ((dd-value-p info)
+                  (values 'value-structure-classoid 'make-value-structure-classoid))
                  (t
                   (values 'structure-classoid 'make-structure-classoid)))
         (insured-find-classoid (dd-name info)
                                (ecase class
+                                 (value-structure-classoid #'value-structure-classoid-p)
                                  (structure-classoid #'structure-classoid-p)
                                  (built-in-classoid #'built-in-classoid-p)
                                  (static-classoid #'static-classoid-p)
@@ -1931,21 +2117,46 @@ or they must be declared locally notinline at each call site.~@:>"
 ;;;   * INSTANCE-CONSTRUCTOR-FORM has to deal with raw slots
 ;;;   * TYPED-CONSTRUCTOR-FORM deal with LIST & VECTOR
 ;;;     which might have "name" symbols stuck in at various weird places.
-(defun instance-constructor-form (dd values &aux (dd-slots (dd-slots dd)))
-  (aver (= (length dd-slots) (length values)))
-  (collect ((slot-specs) (slot-values))
+(defun instance-constructor-form (dd values &aux (user-slots (dd-user-slots dd)))
+  (aver (= (length user-slots) (length values)))
+  (collect ((slot-specs) (slot-values) (bindings))
       (mapc (lambda (dsd value &aux (raw-type (dsd-raw-type dsd))
                                     (spec (list* :slot raw-type (dsd-index dsd))))
-              (cond ((eq value '.do-not-initialize-slot.)
-                     (when (eq raw-type t)
-                       (rplaca spec :unbound)
-                       (slot-specs spec)))
-                    (t
-                     (slot-specs spec)
-                     (slot-values value))))
-            dd-slots values)
-      `(%make-structure-instance-macro ,dd ',(slot-specs) ,@(slot-values)))
-  )
+              (multiple-value-bind (leaves inlinep) (dsd-inline-leaves dd dsd)
+                (cond (inlinep
+                       ;; Take the value structure apart into its leaves.
+                       (when (eq value '.do-not-initialize-slot.)
+                         (error "~@<The slot ~S of ~S holds a value structure ~
+                                 and must be initialized.~:@>"
+                                (dsd-name dsd) (dd-name dd)))
+                       (let ((temp (copy-symbol (dsd-name dsd)))
+                             (inner (value-struct-dd (dsd-type dsd))))
+                         (bindings `(,temp ,value))
+                         (mapc (lambda (leaf inner-leaf)
+                                 (slot-specs (list* :slot (dsd-raw-type leaf) (dsd-index leaf)))
+                                 (slot-values
+                                  `(truly-the ,(dsd-type leaf)
+                                              (,(dsd-primitives inner-leaf inner) ,temp
+                                               ,(dsd-index inner-leaf)))))
+                               leaves (dd-slots inner))))
+                      ((eq value '.do-not-initialize-slot.)
+                       (when (eq raw-type t)
+                         (rplaca spec :unbound)
+                         (slot-specs spec)))
+                      ((dd-logical-slots dd)
+                       ;; Preserve the order of evaluation.
+                       (let ((temp (copy-symbol (dsd-name dsd))))
+                         (bindings `(,temp ,value))
+                         (slot-specs spec)
+                         (slot-values temp)))
+                      (t
+                       (slot-specs spec)
+                       (slot-values value)))))
+            user-slots values)
+      (let ((form `(%make-structure-instance-macro ,dd ',(slot-specs) ,@(slot-values))))
+        (if (bindings)
+            `(let* ,(bindings) ,form)
+            form))))
 
 ;;; A "typed" constructor prefers to use a single call to LIST or VECTOR
 ;;; if possible, but can't always do that for VECTOR because it might not
@@ -2008,13 +2219,13 @@ or they must be declared locally notinline at each call site.~@:>"
            `(&key ,@(mapcar (lambda (dsd)
                               `(,(keywordicate (dsd-name dsd))
                                 ,(elt-type-intersect dsd)))
-                            (dd-slots dd)))
+                            (dd-user-slots dd)))
            (destructuring-bind (llks &optional req opt rest keys aux) args
              (let ((aux (mapcar (lambda (var) (if (listp var) (car var) var))
                                 aux)))
                (flet ((get-arg-type (name)
                         (let ((slot (unless (member name aux :test #'string=)
-                                      (find name (dd-slots dd) :key #'dsd-name
+                                      (find name (dd-user-slots dd) :key #'dsd-name
                                             :test #'string=))))
                           ;; If no slot, the arg restriction is T,
                           ;; because we don't know where it goes.
@@ -2108,7 +2319,7 @@ or they must be declared locally notinline at each call site.~@:>"
                               (keyword (keywordicate temp)))
                          `((,keyword ,temp)
                            ,(default-value dsd pretty))))
-                     (dd-slots dd))))
+                     (dd-user-slots dd))))
     (when (eq args :default)
       (let ((lambda-list (parse)))
         (return-from structure-ctor-lambda-parts
@@ -2129,7 +2340,7 @@ or they must be declared locally notinline at each call site.~@:>"
                                               ,@(unless inline ;; can't restart in user code due to value copying.
                                                   '(:restart t)))
                                              ,var))))
-                              (dd-slots dd) lambda-list))))))
+                              (dd-user-slots dd) lambda-list))))))
     (destructuring-bind (llks &optional req opt rest keys aux) args
       (collect ((vars (copy-list req))  ; list of bound vars
                 (aux-vars)
@@ -2154,7 +2365,7 @@ or they must be declared locally notinline at each call site.~@:>"
                        ,input)))
           (labels ((rewrite-1 (arg var sup-p-var pretty)
                      (let* ((slot (unless (member var (aux-vars) :test #'string=)
-                                    (find var (dd-slots dd)
+                                    (find var (dd-user-slots dd)
                                           :key #'dsd-name :test #'string=)))
                             (default (and slot (dsd-default slot))))
                        ;; If VAR initializes a slot and did not have a default in
@@ -2205,7 +2416,7 @@ or they must be declared locally notinline at each call site.~@:>"
                          ;; We can ignore the DD-ELEMENT-TYPE
                          ;; because the container itself will check.
                          (if (eq type t) initform `(the ,type ,initform)))))
-                 (dd-slots dd))))))))))
+                 (dd-user-slots dd))))))))))
 
 ;;;; Instances with ALTERNATE-METACLASS
 ;;;;

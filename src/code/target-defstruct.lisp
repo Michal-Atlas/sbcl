@@ -472,7 +472,10 @@
 ;;    i.e. was required to perform a check. This is a feature, not a bug.
 (macrolet ((access (dsd)
              `(let ((i (dsd-index ,dsd)))
-                (acond ((dsd-raw-slot-data ,dsd)
+                (acond ((nth-value 1 (dsd-inline-leaves dd ,dsd))
+                        ;; A value structure held inline: build it.
+                        (funcall (dsd-accessor-name ,dsd) structure))
+                       ((dsd-raw-slot-data ,dsd)
                         (funcall (raw-slot-data-accessor-fun it) structure i))
                        (t
                         (%instance-ref structure i))))))
@@ -480,7 +483,7 @@
 (defun %default-structure-pretty-print (structure stream name dd)
   (pprint-logical-block (stream nil :prefix "#S(" :suffix ")")
     (write name :stream stream) ; escaped or not, according to printer controls
-    (let ((remaining-slots (dd-slots dd)))
+    (let ((remaining-slots (dd-user-slots dd)))
       (when remaining-slots
         (write-char #\space stream)
                  ;; CMUCL had (PPRINT-INDENT :BLOCK 2 STREAM) here,
@@ -504,7 +507,7 @@
     (do ((index 0 (1+ index))
          (limit (or (and (not *print-readably*) *print-length*)
                     most-positive-fixnum))
-         (remaining-slots (dd-slots dd) (cdr remaining-slots)))
+         (remaining-slots (dd-user-slots dd) (cdr remaining-slots)))
         ((or (null remaining-slots) (>= index limit))
          (write-string (if remaining-slots " ...)" ")") stream))
       (declare (type index index))

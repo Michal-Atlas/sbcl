@@ -427,6 +427,7 @@
  ("src/compiler/float-tran")
  ("src/compiler/array-tran")
  ("src/compiler/generic/vm-tran")
+ ("src/compiler/value-struct")
  ("src/compiler/type-vop-macros")
  ("src/compiler/{arch}/arith")
  ("src/compiler/{arch}/pred")

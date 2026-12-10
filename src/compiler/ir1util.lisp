@@ -2369,10 +2369,14 @@
           (clambda (or (maybe-let-convert leaf)
                        (maybe-convert-to-assignment leaf)
                        (reoptimize-lambda leaf)))
-          (lambda-var (reoptimize-lambda-var leaf)))
+          (lambda-var (unless (lambda-var-deleted leaf)
+                        (reoptimize-lambda-var leaf))))
         (typecase leaf
           (lambda-var
-           (delete-lambda-var leaf))
+           ;; A variable that was already deleted (and possibly removed
+           ;; from its lambda, see SPLIT-VALUE-PARAM) needs nothing more.
+           (unless (lambda-var-deleted leaf)
+             (delete-lambda-var leaf)))
           (clambda
            (functional-kind-ecase leaf
              ((nil let mv-let assignment escape cleanup)

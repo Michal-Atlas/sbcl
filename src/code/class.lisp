@@ -816,6 +816,7 @@ between the ~A definition and the ~A definition"
   (def-make undefined-classoid (name))
   (def-make condition-classoid (&key name))
   (def-make structure-classoid (&key name))
+  (def-make value-structure-classoid (&key name))
   (def-make standard-classoid (&key name pcl-class) ctype-contains-class)
   (def-make static-classoid (&key name)))
 
