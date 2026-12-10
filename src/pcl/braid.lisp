@@ -166,7 +166,11 @@
            :allocation ,(condition-slot-allocation slot)
            :documentation ,(condition-slot-documentation slot))))
     (cond ((structure-type-p name)
-           (ensure 'structure-class (structure-type-slot-description-list name)))
+           (ensure (if (and (value-structure-classoid-p classoid)
+                            (find-class 'value-structure-class nil))
+                       'value-structure-class
+                       'structure-class)
+                   (structure-type-slot-description-list name)))
           ((condition-type-p name)
            (ensure 'condition-class
                    (mapcar #'slot-initargs-from-condition-slot

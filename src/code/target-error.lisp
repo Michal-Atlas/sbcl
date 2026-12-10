@@ -1606,6 +1606,18 @@ exists (including the case where it's been deleted with DELETE-PACKAGE)."))
   (:documentation
    "Signaled when an operation does not complete within an allotted time budget."))
 
+(define-condition value-struct-identity-error (error)
+  ((objects :initarg :objects :initform nil
+            :reader value-struct-identity-error-objects))
+  (:report (lambda (condition stream)
+             (format stream "EQ is not defined on value structures: ~
+                             they have no identity. Use EQL or EQUALP.~
+                             ~@[~%Objects: ~{~S~^, ~}~]"
+                     (value-struct-identity-error-objects condition))))
+  (:documentation
+   "Signaled by EQ applied to an object of a value structure type, that
+is one defined by DEFSTRUCT with the (:VALUE T) option."))
+
 (define-condition io-timeout (stream-error timeout)
   ((direction :reader io-timeout-direction :initarg :direction))
   (:report

@@ -293,3 +293,60 @@
           (splice-fun-args arg '%make-structure-instance #'cddr nil :any t)
           (reoptimize-node call)))
       (replace-lambda-var fun var leaf-vars))))
+
+;;;; Equality
+;;;;
+;;;; A value structure has no identity: the compiler copies, boxes and
+;;;; unboxes it freely. So EQL compares the leaves, and EQ is an error when
+;;;; either argument is known to be a value structure.
+
+;;; If TYPE is a value structure type, return its DD.
+(defun value-type-dd (type)
+  (when (value-struct-type-p type)
+    (value-struct-dd (classoid-name type))))
+
+;;; (EQL X Y) where X is known to be a value structure of type DD.
+(defun value-struct-eql-form (dd x y)
+  (let ((name (dd-name dd)))
+    `(and (typep ,y ',name)
+          (let ((,x (truly-the ,name ,x))
+                (,y (truly-the ,name ,y)))
+            (and ,@(mapcar (lambda (dsd)
+                             (let ((reader (dsd-primitives dsd dd))
+                                   (type (dsd-type dsd))
+                                   (index (dsd-index dsd)))
+                               `(eql (truly-the ,type (,reader ,x ,index))
+                                     (truly-the ,type (,reader ,y ,index)))))
+                           (dd-slots dd))
+                 t)))))
+
+;;; These come before the EQL transform in srctran, which would turn EQL
+;;; into EQ for a non-number.
+(deftransform eql ((x y) (instance t) * :important nil)
+  "compare value structures slot by slot"
+  (let ((dd (value-type-dd (lvar-type x))))
+    (unless dd (give-up-ir1-transform))
+    (value-struct-eql-form dd 'x 'y)))
+
+(deftransform eql ((x y) (t instance) * :important nil)
+  "compare value structures slot by slot"
+  (let ((dd (value-type-dd (lvar-type y))))
+    (unless dd (give-up-ir1-transform))
+    (value-struct-eql-form dd 'y 'x)))
+
+(defun value-struct-eq-error (node x y)
+  (let ((type (find-if #'value-struct-type-p (list (lvar-type x) (lvar-type y)))))
+    (unless type (give-up-ir1-transform))
+    (let ((*compiler-error-context* node))
+      (compiler-warn "EQ is not defined on value structures (~S has no identity).~
+                      ~%Use EQL or EQUALP instead."
+                     (classoid-name type)))
+    '(error 'value-struct-identity-error :objects (list x y))))
+
+(deftransform eq ((x y) (instance t) * :node node :important nil)
+  "signal an error: value structures have no identity"
+  (value-struct-eq-error node x y))
+
+(deftransform eq ((x y) (t instance) * :node node :important nil)
+  "signal an error: value structures have no identity"
+  (value-struct-eq-error node x y))

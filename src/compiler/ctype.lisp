@@ -23,6 +23,11 @@
 (sb-xc:deftype eq-comparable-type ()
   '(or fixnum #+64-bit single-float (not number)))
 
+;;; Is TYPE a value structure type? Value structures have no identity, so
+;;; they are never EQ-comparable even though they are not numbers.
+(defun value-struct-type-p (type)
+  (value-structure-classoid-p type))
+
 ;;; These are the functions that are to be called when a problem is
 ;;; detected. They are passed format arguments. If null, we don't do
 ;;; anything. The LOSSAGE function is called when something is

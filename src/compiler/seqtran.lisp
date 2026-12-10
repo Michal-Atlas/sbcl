@@ -420,7 +420,8 @@
 
 ;;; True if EQL comparisons involving type can be simplified to EQ.
 (defun eq-comparable-type-p (type)
-  (csubtypep type (specifier-type 'eq-comparable-type)))
+  (and (csubtypep type (specifier-type 'eq-comparable-type))
+       (not (value-struct-type-p type))))
 
 (defun specialized-list-seek-function-name (function-name key-functions &optional variant)
   (or (find-symbol (%with-output-to-string (s)
